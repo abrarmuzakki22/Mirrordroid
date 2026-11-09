@@ -192,6 +192,8 @@ public class ScreenEncoder {
                                 lastPacketSentTime = System.currentTimeMillis();
                                 System.out.println("[MirrorDroid] Sent SPS/PPS from output format changed (" + configData.length + " bytes)");
                             }
+                        } catch (IOException ioe) {
+                            throw ioe;
                         } catch (Throwable t) {
                             System.err.println("[MirrorDroid] Error sending format SPS/PPS: " + t);
                         }

@@ -248,7 +248,7 @@ class DevicePicker(QDialog if PYSIDE_AVAILABLE else object):
                     pass
 
         if found:
-            QTimer.singleShot(200, lambda: self.refresh_devices(force=True))
+            QTimer.singleShot(200, self, lambda: self.refresh_devices(force=True))
 
     def hideEvent(self, event):
         self._auto_timer.stop()
@@ -273,7 +273,7 @@ class DevicePicker(QDialog if PYSIDE_AVAILABLE else object):
                         except Exception:
                             pass
                     if reconnected:
-                        QTimer.singleShot(100, lambda: self.refresh_devices(force=True))
+                        QTimer.singleShot(100, self, lambda: self.refresh_devices(force=True))
                 threading.Thread(target=probe_missing, daemon=True).start()
 
     def _init_ui(self):
@@ -506,10 +506,26 @@ class DevicePicker(QDialog if PYSIDE_AVAILABLE else object):
 
             self.list_widget.addItem(item)
 
-        # Select first available device if only one
-        if len(self._devices) == 1 and (self._devices[0].state == DeviceState.DEVICE or getattr(self._devices[0].state, 'value', '') == "device"):
-            self.list_widget.setCurrentRow(0)
-            self._update_selected_device(self._devices[0])
+        # Smart auto-selection:
+        # If currently mirroring a device, auto-select the alternative ready device so the user
+        # can switch or open dual screen with a single click.
+        target_row = -1
+        if self.current_serial:
+            for idx, d in enumerate(self._devices):
+                is_ready = (d.state == DeviceState.DEVICE or getattr(d.state, 'value', '') == "device")
+                if is_ready and d.serial != self.current_serial:
+                    target_row = idx
+                    break
+        if target_row == -1:
+            for idx, d in enumerate(self._devices):
+                is_ready = (d.state == DeviceState.DEVICE or getattr(d.state, 'value', '') == "device")
+                if is_ready:
+                    target_row = idx
+                    break
+
+        if target_row >= 0 and target_row < len(self._devices):
+            self.list_widget.setCurrentRow(target_row)
+            self._update_selected_device(self._devices[target_row])
 
     def _update_selected_device(self, dev: Optional[AdbDevice]):
         self.selected_device = dev
@@ -573,10 +589,10 @@ class DevicePicker(QDialog if PYSIDE_AVAILABLE else object):
         def worker():
             try:
                 target = self.adb.enable_wifi_mode(serial)
-                QTimer.singleShot(0, lambda: self._on_switch_wifi_done(True, target, ""))
+                QTimer.singleShot(0, self, lambda: self._on_switch_wifi_done(True, target, ""))
             except Exception as e:
                 err = str(e)
-                QTimer.singleShot(0, lambda: self._on_switch_wifi_done(False, "", err))
+                QTimer.singleShot(0, self, lambda: self._on_switch_wifi_done(False, "", err))
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -611,12 +627,12 @@ class DevicePicker(QDialog if PYSIDE_AVAILABLE else object):
         def worker():
             try:
                 found = self.adb.scan_lan_devices(timeout=0.20)
-                QTimer.singleShot(0, lambda: self._on_scan_lan_done(True, found, ""))
+                QTimer.singleShot(0, self, lambda: self._on_scan_lan_done(True, found, ""))
             except Exception as e:
                 err = str(e)
-                QTimer.singleShot(0, lambda: self._on_scan_lan_done(False, [], err))
+                QTimer.singleShot(0, self, lambda: self._on_scan_lan_done(False, [], err))
             finally:
-                QTimer.singleShot(100, lambda: self.scan_lan_btn.setEnabled(True))
+                QTimer.singleShot(100, self, lambda: self.scan_lan_btn.setEnabled(True))
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -655,12 +671,21 @@ class DevicePicker(QDialog if PYSIDE_AVAILABLE else object):
             self.accept()
 
     def _on_dual_screen_clicked(self):
+        if not self.selected_device:
+            for d in getattr(self, 'all_ready_devices', []):
+                if not self.current_serial or d.serial != self.current_serial:
+                    self.selected_device = d
+                    break
         if self.selected_device:
             self.is_dual_screen_requested = True
             self.accept()
 
     def _on_dual_all_clicked(self):
-        if self.all_ready_devices:
+        ready = getattr(self, 'all_ready_devices', [])
+        if not ready:
+            ready = [d for d in self._devices if d.state == DeviceState.DEVICE or getattr(d.state, 'value', '') == 'device']
+            self.all_ready_devices = ready
+        if ready:
             self.is_open_all_requested = True
             self.accept()
 
@@ -682,12 +707,12 @@ class DevicePicker(QDialog if PYSIDE_AVAILABLE else object):
         def worker():
             try:
                 self.adb.connect_tcp(target, timeout=4)
-                QTimer.singleShot(0, lambda: self._on_wifi_connect_done(True, target, ""))
+                QTimer.singleShot(0, self, lambda: self._on_wifi_connect_done(True, target, ""))
             except Exception as e:
                 err = str(e)
-                QTimer.singleShot(0, lambda: self._on_wifi_connect_done(False, target, err))
+                QTimer.singleShot(0, self, lambda: self._on_wifi_connect_done(False, target, err))
             finally:
-                QTimer.singleShot(100, lambda: self.wifi_connect_btn.setEnabled(True))
+                QTimer.singleShot(100, self, lambda: self.wifi_connect_btn.setEnabled(True))
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -750,10 +775,10 @@ class DevicePicker(QDialog if PYSIDE_AVAILABLE else object):
             def pair_worker():
                 try:
                     self.adb.pair_device(tgt, code)
-                    QTimer.singleShot(0, lambda: on_pair_done(True, tgt, ""))
+                    QTimer.singleShot(0, dlg, lambda: on_pair_done(True, tgt, ""))
                 except Exception as e:
                     err = str(e)
-                    QTimer.singleShot(0, lambda: on_pair_done(False, tgt, err))
+                    QTimer.singleShot(0, dlg, lambda: on_pair_done(False, tgt, err))
 
             threading.Thread(target=pair_worker, daemon=True).start()
 

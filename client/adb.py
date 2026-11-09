@@ -516,7 +516,7 @@ class AdbManager:
     # --- Server Management ---
 
     def push_server(self, serial: str, server_jar_path: str):
-        """Pushes the server JAR to the device."""
+        """Pushes the server JAR to the device if not already present with matching size."""
         if not os.path.isfile(server_jar_path):
             raise AdbError(f"Server JAR not found: {server_jar_path}")
 
@@ -526,9 +526,22 @@ class AdbManager:
             except Exception:
                 pass
 
+        # Fast check: skip re-pushing if the jar already exists on device with identical size
+        try:
+            local_size = os.path.getsize(server_jar_path)
+            res = self._run_adb(["-s", serial, "shell", f"ls -l {self.SERVER_REMOTE_PATH} 2>/dev/null"], timeout=2)
+            out = (res.stdout or "").strip()
+            # ls -l format typically: -rw-rw---- 1 root root 33755 2026-11-10 05:00 /data/local/tmp/...
+            for token in out.split():
+                if token.isdigit() and int(token) == local_size:
+                    logger.debug(f"Server JAR on {serial} is up-to-date ({local_size} bytes), skipping push.")
+                    return
+        except Exception:
+            pass
+
         logger.info(f"Pushing server to {serial}...")
         self._run_adb(["-s", serial, "push", server_jar_path,
-                       self.SERVER_REMOTE_PATH])
+                       self.SERVER_REMOTE_PATH], timeout=12)
         logger.info("Server pushed successfully.")
 
     def launch_server(
@@ -793,11 +806,15 @@ class AdbManager:
             pass
 
     def remove_all_forwards(self, serial: str):
-        """Removes all port forwards for a device."""
+        """Removes all port forwards for a specific device without affecting other devices."""
         try:
-            self._run_adb(["-s", serial, "forward", "--remove-all"],
-                         timeout=3)
-        except AdbError:
+            res = self._run_adb(["forward", "--list"], timeout=3)
+            for line in (res.stdout or "").strip().splitlines():
+                parts = line.split()
+                if len(parts) >= 2 and parts[0] == serial:
+                    # parts[1] is tcp:<port>
+                    self._run_adb(["forward", "--remove", parts[1]], timeout=2)
+        except Exception:
             pass
 
     # --- Wi-Fi Mode ---
@@ -823,19 +840,18 @@ class AdbManager:
 
     def ensure_device_awake(self, serial: str) -> bool:
         """
-        Wakes up the device display if asleep or dozing so MediaCodec/VirtualDisplay can stream frames.
+        Wakes up the device display immediately so MediaCodec/VirtualDisplay can stream frames.
+        Uses KEYCODE_WAKEUP (224), which safely turns screen ON without toggling off if already awake.
         """
         try:
-            res = self._run_adb(["-s", serial, "shell", "dumpsys", "power"], timeout=3)
-            out = res.stdout or ""
-            if "mWakefulness=Asleep" in out or "mWakefulness=Dozing" in out:
-                logger.info(f"Device {serial} is asleep, sending KEYCODE_WAKEUP (224)...")
-                self._run_adb(["-s", serial, "shell", "input", "keyevent", "224"], timeout=3)
-                time.sleep(0.2)
-                return True
+            # 224 = KEYCODE_WAKEUP (safe: turns screen on, never turns it off)
+            self._run_adb(["-s", serial, "shell", "input keyevent 224"], timeout=1.5)
+            # Dismiss keyguard if needed so SurfaceFlinger immediately renders dirty frames
+            self._run_adb(["-s", serial, "shell", "wm dismiss-keyguard 2>/dev/null || true"], timeout=1.5)
+            return True
         except Exception as e:
-            logger.warning(f"Could not check or wake device {serial}: {e}")
-        return False
+            logger.debug(f"ensure_device_awake on {serial}: {e}")
+            return False
 
     def enable_wifi_mode(self, serial: str, port: int = 5555) -> str:
         """

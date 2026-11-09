@@ -40,6 +40,7 @@ def post_build_sync(dist_dir: str):
     """Guarantees that all required C-extension DLLs (PyAV, NumPy) and assets are present in dist."""
     import glob
     print("\nRunning post-build verification and DLL synchronization...")
+    dist_dir = os.path.abspath(dist_dir)
     internal_dir = os.path.join(dist_dir, "_internal")
     os.makedirs(internal_dir, exist_ok=True)
 
@@ -79,7 +80,25 @@ def post_build_sync(dist_dir: str):
         shutil.copy2(jar_src, os.path.join(internal_dir, "mirrordroid-server.jar"))
         print(f"  [OK] Bundled mirrordroid-server.jar ({os.path.getsize(jar_src):,} bytes)")
 
-    # 4. Smoke test _core.pyd DLL loading
+    # 4. Synchronize Qt platform plugins & write qt.conf to eliminate plugin initialization failures
+    qt_conf_content = "[Paths]\nPrefix = _internal\nPlugins = PySide6/plugins\n"
+    with open(os.path.join(dist_dir, "qt.conf"), "w", encoding="utf-8") as f:
+        f.write(qt_conf_content)
+    with open(os.path.join(internal_dir, "qt.conf"), "w", encoding="utf-8") as f:
+        f.write(qt_conf_content)
+
+    for plug_dir in ["platforms", "styles"]:
+        src = os.path.join(internal_dir, "PySide6", "plugins", plug_dir)
+        if not os.path.isdir(src):
+            src = os.path.join(internal_dir, plug_dir)
+        if os.path.isdir(src):
+            dest = os.path.join(dist_dir, plug_dir)
+            os.makedirs(dest, exist_ok=True)
+            for f in glob.glob(os.path.join(src, "*.dll")):
+                shutil.copy2(f, os.path.join(dest, os.path.basename(f)))
+            print(f"  [OK] Synchronized Qt {plug_dir} to root distribution")
+
+    # 5. Smoke test _core.pyd DLL loading
     try:
         import ctypes
         core_pyd = os.path.join(internal_dir, "av", "_core.pyd")

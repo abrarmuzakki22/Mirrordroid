@@ -607,10 +607,7 @@ class VideoThread(QThread if PYSIDE_AVAILABLE else object):
                 self.reader.close()
         except Exception:
             pass
-        if not self.wait(3000):
-            logger.warning("VideoThread did not stop within 3s, terminating")
-            self.terminate()
-            self.wait(1000)
+        self.wait(500)
 
 
 class AudioConnectWorker(QThread if PYSIDE_AVAILABLE else object):
@@ -880,6 +877,10 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
     reconnect_finished = Signal(bool, object, object, object, str)
     usb_repair_finished = Signal(bool, str)
     link_probe_finished = Signal(bool)
+    switch_device_success = Signal(object)
+    switch_device_failed = Signal(str, str)
+    dual_screen_ready = Signal(object)
+    dual_screen_failed = Signal(str, str)
 
     def __init__(self, handshake: VideoHandshake, reader: VideoStreamReader,
                  controller=None, audio_reader=None, audio_handshake=None,
@@ -926,6 +927,10 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         self.reconnect_finished.connect(self._on_reconnect_finished)
         self.usb_repair_finished.connect(self._on_usb_repair_finished)
         self.link_probe_finished.connect(self._on_link_probe_finished)
+        self.switch_device_success.connect(self._on_switch_device_success)
+        self.switch_device_failed.connect(self._on_switch_device_failed)
+        self.dual_screen_ready.connect(self._on_dual_screen_ready)
+        self.dual_screen_failed.connect(self._on_dual_screen_failed)
 
         self.setStyleSheet(STITCH_THEME_STYLE)
         self.setWindowTitle(f"MirrorDroid Ultra — {handshake.device_name}")
@@ -1659,12 +1664,28 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
             from client.ui.device_picker import DevicePicker
             picker = DevicePicker(self.adb, parent=self, current_serial=self.serial)
             if picker.exec() == DevicePicker.DialogCode.Accepted:
-                if picker.is_dual_screen_requested and picker.selected_device:
-                    self._launch_dual_screen(picker.selected_device.serial)
+                if picker.is_dual_screen_requested:
+                    target = picker.selected_device
+                    if not target or target.serial == self.serial:
+                        for d in getattr(picker, 'all_ready_devices', []):
+                            if d.serial != self.serial:
+                                target = d
+                                break
+                    if target and target.serial != self.serial:
+                        self._launch_dual_screen(target.serial)
+                    else:
+                        self.status_bar.showMessage("Tidak ada perangkat lain yang terdeteksi untuk Dual Screen.", 4000)
                 elif picker.is_open_all_requested:
-                    for dev in getattr(picker, 'all_ready_devices', []):
-                        if dev.serial != self.serial:
+                    ready = getattr(picker, 'all_ready_devices', [])
+                    if not self.serial and ready:
+                        first_dev = ready[0]
+                        self._switch_device(first_dev.serial)
+                        for dev in ready[1:]:
                             self._launch_dual_screen(dev.serial)
+                    else:
+                        for dev in ready:
+                            if dev.serial != self.serial:
+                                self._launch_dual_screen(dev.serial)
                 elif picker.selected_device:
                     if picker.selected_device.serial == self.serial:
                         self.status_bar.showMessage(f"Device {self.serial} sudah aktif di layar ini.", 3000)
@@ -1703,6 +1724,24 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         old_audio_worker = getattr(self, '_audio_worker', None)
         old_serial = self.serial
 
+        # Disconnect old video signals immediately from GUI callbacks
+        if old_video_thread:
+            try:
+                old_video_thread.frame_ready.disconnect()
+            except Exception:
+                pass
+            try:
+                old_video_thread.connection_lost.disconnect()
+            except Exception:
+                pass
+
+        # Close old audio player cleanly on the GUI thread (QAudioSink thread affinity)
+        if old_audio_player:
+            try:
+                old_audio_player.close()
+            except Exception:
+                pass
+
         # Unlink immediately from main window state
         self.video_thread = None
         self.decoder = None
@@ -1716,24 +1755,19 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         self._stream_dead = False
         self._reconnecting = False
 
-        def worker():
+        # Detach cleanup of old resources into a background thread so new device connection starts immediately
+        def cleanup_old_resources():
             try:
-                # 1. Clean up old resources in background thread
                 if old_audio_worker:
                     try:
                         old_audio_worker.stop()
                         if hasattr(old_audio_worker, 'wait'):
-                            old_audio_worker.wait(500)
+                            old_audio_worker.wait(400)
                     except Exception:
                         pass
                 if old_audio_thread:
                     try:
                         old_audio_thread.stop()
-                    except Exception:
-                        pass
-                if old_audio_player:
-                    try:
-                        old_audio_player.close()
                     except Exception:
                         pass
                 if old_audio_reader:
@@ -1761,21 +1795,27 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
                         old_controller.close()
                     except Exception:
                         pass
-                if old_serial and self.adb:
+                if old_serial and self.adb and old_serial != new_serial:
                     try:
                         self.adb.kill_server(old_serial)
                         self.adb.remove_all_forwards(old_serial)
                     except Exception:
                         pass
+            except Exception:
+                pass
 
-                # 2. Ensure target device is awake so encoder outputs frames immediately
+        threading.Thread(target=cleanup_old_resources, daemon=True).start()
+
+        def worker():
+            try:
+                # 1. Ensure target device is awake so encoder outputs frames immediately
                 if self.adb:
                     try:
                         self.adb.ensure_device_awake(new_serial)
                     except Exception:
                         pass
 
-                # 3. Start session for target device
+                # 2. Start session for target device
                 from client.session import start_device_session
                 s = self.settings_manager.current
                 res = start_device_session(
@@ -1788,73 +1828,84 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
                     audio_enabled=s.audio_enabled,
                     audio_dup=s.audio_dup,
                     audio_source=s.audio_source,
-                    timeout=12.0
+                    timeout=14.0
                 )
-                QTimer.singleShot(0, lambda: self._on_switch_device_success(res))
+                self.switch_device_success.emit(res)
             except Exception as e:
                 err_msg = str(e)
                 logger.error(f"Failed to switch to {new_serial}: {err_msg}", exc_info=True)
-                QTimer.singleShot(0, lambda: self._on_switch_device_failed(new_serial, err_msg))
+                self.switch_device_failed.emit(new_serial, err_msg)
 
         threading.Thread(target=worker, daemon=True).start()
 
     def _on_switch_device_success(self, res):
-        self.serial = res.serial
-        self._device_name = res.device_name
-        self.handshake = res.handshake
-        self.reader = res.reader
-        self.controller = res.controller
-        self.audio_reader = res.audio_reader
-        self.audio_handshake = res.audio_handshake
-        self.decoder = H264Decoder()
-        self._stream_dead = False
-        self._reconnecting = False
+        try:
+            self.serial = res.serial
+            self._device_name = res.device_name
+            self.handshake = res.handshake
+            self.reader = res.reader
+            self.controller = res.controller
+            self.audio_reader = res.audio_reader
+            self.audio_handshake = res.audio_handshake
+            self.decoder = H264Decoder()
+            self._stream_dead = False
+            self._reconnecting = False
 
-        self.setWindowTitle(f"MirrorDroid Ultra — {res.device_name} ({res.serial})")
-        if hasattr(self, 'device_chip_label') and self.device_chip_label:
-            self.device_chip_label.setText(res.device_name)
-            self.device_chip_label.setToolTip(f"Connected: {res.device_name}\nSerial: {res.serial}\nResolution: {res.handshake.width}x{res.handshake.height}")
-        if hasattr(self, 'device_conn_label') and self.device_conn_label:
-            conn_type = "Wi-Fi 5GHz" if res.serial and ":" in str(res.serial) else "USB Cable"
-            self.device_conn_label.setText(conn_type)
-        if hasattr(self, 'device_mode_badge') and self.device_mode_badge:
-            conn_badge = "LAN" if res.serial and ":" in str(res.serial) else "USB"
-            self.device_mode_badge.setText(conn_badge)
+            self.setWindowTitle(f"MirrorDroid Ultra — {res.device_name} ({res.serial})")
+            if hasattr(self, 'device_chip_label') and self.device_chip_label:
+                self.device_chip_label.setText(res.device_name)
+                self.device_chip_label.setToolTip(f"Connected: {res.device_name}\nSerial: {res.serial}\nResolution: {res.handshake.width}x{res.handshake.height}")
+            if hasattr(self, 'device_conn_label') and self.device_conn_label:
+                conn_type = "Wi-Fi 5GHz" if res.serial and ":" in str(res.serial) else "USB Cable"
+                self.device_conn_label.setText(conn_type)
+            if hasattr(self, 'device_mode_badge') and self.device_mode_badge:
+                conn_badge = "LAN" if res.serial and ":" in str(res.serial) else "USB"
+                self.device_mode_badge.setText(conn_badge)
 
-        self.video_widget.control_manager = self.controller
-        self.video_widget.set_device_dimensions(res.handshake.width, res.handshake.height)
+            if hasattr(self, 'video_widget') and self.video_widget:
+                self.video_widget.clear_overlay()
+                self.video_widget._current_image = None
+                self.video_widget.control_manager = self.controller
+                self.video_widget.set_device_dimensions(res.handshake.width, res.handshake.height)
 
-        # Dynamic reconnect callback for active serial
-        def reconnect_active_device():
-            s = self.settings_manager.current
-            from client.session import start_device_session
-            r = start_device_session(
-                serial=res.serial,
-                adb=self.adb,
-                max_size=s.max_size,
-                bit_rate=s.bit_rate,
-                max_fps=s.max_fps,
-                no_control=False,
-                audio_enabled=s.audio_enabled,
-                audio_dup=s.audio_dup,
-                audio_source=s.audio_source,
-                timeout=12.0
-            )
-            return r.reader, r.handshake, r.controller
+            # Dynamic reconnect callback for active serial
+            def reconnect_active_device():
+                s = self.settings_manager.current
+                from client.session import start_device_session
+                r = start_device_session(
+                    serial=res.serial,
+                    adb=self.adb,
+                    max_size=s.max_size,
+                    bit_rate=s.bit_rate,
+                    max_fps=s.max_fps,
+                    no_control=False,
+                    audio_enabled=s.audio_enabled,
+                    audio_dup=s.audio_dup,
+                    audio_source=s.audio_source,
+                    timeout=14.0
+                )
+                return r.reader, r.handshake, r.controller
 
-        self.reconnect_callback = reconnect_active_device
+            self.reconnect_callback = reconnect_active_device
 
-        self._init_video_pipeline()
-        self._init_audio_pipeline()
+            self._init_video_pipeline()
+            self._init_audio_pipeline()
 
-        if hasattr(self, 'settings_manager'):
-            self.settings_manager.current.last_serial = res.serial
-            if ":" in res.serial:
-                self.settings_manager.current.last_wifi_ip = res.serial
-            self.settings_manager.save()
+            # Ensure display surface is active and producing frames
+            if self.adb and res.serial:
+                self.adb.ensure_device_awake(res.serial)
 
-        self.status_bar.showMessage(f"✔ Berhasil beralih ke {res.device_name} ({res.serial})", 5000)
-        logger.info(f"Switched device successfully to {res.serial}")
+            if hasattr(self, 'settings_manager'):
+                self.settings_manager.current.last_serial = res.serial
+                if ":" in res.serial:
+                    self.settings_manager.current.last_wifi_ip = res.serial
+                self.settings_manager.save()
+
+            self.status_bar.showMessage(f"✔ Berhasil beralih ke {res.device_name} ({res.serial})", 5000)
+            logger.info(f"Switched device successfully to {res.serial}")
+        except Exception as e:
+            logger.error(f"Error finalizing switch to {res.serial}: {e}", exc_info=True)
+            self._on_switch_device_failed(res.serial, str(e))
 
     def _on_switch_device_failed(self, target_serial: str, err_msg: str):
         self.status_bar.showMessage(f"❌ Gagal beralih ke {target_serial}: {err_msg[:60]}", 6000)
@@ -1902,69 +1953,79 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
                     audio_source=s.audio_source,
                     timeout=12.0
                 )
-                QTimer.singleShot(0, lambda: self._on_dual_screen_ready(res))
+                self.dual_screen_ready.emit(res)
             except Exception as e:
                 err_msg = str(e)
                 logger.error(f"Failed to launch dual screen for {target_serial}: {err_msg}", exc_info=True)
-                QTimer.singleShot(0, lambda: QMessageBox.warning(self, "Dual Screen Error", f"Gagal membuka layar kedua ({target_serial}):\n\n{err_msg}"))
+                self.dual_screen_failed.emit(target_serial, err_msg)
 
         threading.Thread(target=worker, daemon=True).start()
 
+    def _on_dual_screen_failed(self, target_serial: str, err_msg: str):
+        self.status_bar.showMessage(f"❌ Gagal membuka layar kedua ({target_serial}): {err_msg[:60]}", 6000)
+        QMessageBox.warning(self, "Dual Screen Error", f"Gagal membuka layar kedua ({target_serial}):\n\n{err_msg}")
+
     def _on_dual_screen_ready(self, res):
-        from client.session import register_window
-        new_win = MainWindow(
-            handshake=res.handshake,
-            reader=res.reader,
-            controller=res.controller,
-            audio_reader=res.audio_reader,
-            audio_handshake=res.audio_handshake,
-            serial=res.serial,
-            adb=self.adb,
-        )
-        register_window(new_win)
-
-        new_win.setWindowTitle(f"MirrorDroid Ultra — {res.device_name} ({res.serial})")
-        if hasattr(new_win, 'device_chip_label') and new_win.device_chip_label:
-            new_win.device_chip_label.setText(res.device_name)
-        if hasattr(new_win, 'device_conn_label') and new_win.device_conn_label:
-            conn_type = "Wi-Fi 5GHz" if res.serial and ":" in str(res.serial) else "USB Cable"
-            new_win.device_conn_label.setText(conn_type)
-        if hasattr(new_win, 'device_mode_badge') and new_win.device_mode_badge:
-            conn_badge = "LAN" if res.serial and ":" in str(res.serial) else "USB"
-            new_win.device_mode_badge.setText(conn_badge)
-
-        def reconnect_new_win():
-            from client.session import start_device_session
-            s = self.settings_manager.current
-            r = start_device_session(
+        try:
+            from client.session import register_window
+            new_win = MainWindow(
+                handshake=res.handshake,
+                reader=res.reader,
+                controller=res.controller,
+                audio_reader=res.audio_reader,
+                audio_handshake=res.audio_handshake,
                 serial=res.serial,
                 adb=self.adb,
-                max_size=s.max_size,
-                bit_rate=s.bit_rate,
-                max_fps=s.max_fps,
-                no_control=False,
-                audio_enabled=s.audio_enabled,
-                audio_dup=s.audio_dup,
-                audio_source=s.audio_source,
-                timeout=10.0
             )
-            return r.reader, r.handshake, r.controller
+            register_window(new_win)
 
-        new_win.reconnect_callback = reconnect_new_win
+            new_win.setWindowTitle(f"MirrorDroid Ultra — {res.device_name} ({res.serial})")
+            if hasattr(new_win, 'device_chip_label') and new_win.device_chip_label:
+                new_win.device_chip_label.setText(res.device_name)
+            if hasattr(new_win, 'device_conn_label') and new_win.device_conn_label:
+                conn_type = "Wi-Fi 5GHz" if res.serial and ":" in str(res.serial) else "USB Cable"
+                new_win.device_conn_label.setText(conn_type)
+            if hasattr(new_win, 'device_mode_badge') and new_win.device_mode_badge:
+                conn_badge = "LAN" if res.serial and ":" in str(res.serial) else "USB"
+                new_win.device_mode_badge.setText(conn_badge)
 
-        # Smart multi-window positioning side-by-side
-        curr_geom = self.geometry()
-        screen_geom = QApplication.primaryScreen().availableGeometry() if QApplication.primaryScreen() else None
-        new_x = curr_geom.x() + curr_geom.width() + 16
-        new_y = curr_geom.y()
-        if screen_geom and (new_x + curr_geom.width() > screen_geom.right()):
-            new_x = max(10, curr_geom.x() + 40)
-            new_y = max(10, curr_geom.y() + 40)
+            def reconnect_new_win():
+                from client.session import start_device_session
+                s = self.settings_manager.current
+                r = start_device_session(
+                    serial=res.serial,
+                    adb=self.adb,
+                    max_size=s.max_size,
+                    bit_rate=s.bit_rate,
+                    max_fps=s.max_fps,
+                    no_control=False,
+                    audio_enabled=s.audio_enabled,
+                    audio_dup=s.audio_dup,
+                    audio_source=s.audio_source,
+                    timeout=14.0
+                )
+                return r.reader, r.handshake, r.controller
 
-        new_win.setGeometry(new_x, new_y, curr_geom.width(), curr_geom.height())
-        new_win.show()
-        new_win.raise_()
-        self.status_bar.showMessage(f"❐ Dual screen aktif: {res.device_name} terbuka di jendela baru!", 5000)
+            new_win.reconnect_callback = reconnect_new_win
+
+            # Smart multi-window positioning side-by-side
+            curr_geom = self.geometry()
+            screen_geom = QApplication.primaryScreen().availableGeometry() if QApplication.primaryScreen() else None
+            new_x = curr_geom.x() + curr_geom.width() + 16
+            new_y = curr_geom.y()
+            if screen_geom and (new_x + curr_geom.width() > screen_geom.right()):
+                new_x = max(10, curr_geom.x() + 40)
+                new_y = max(10, curr_geom.y() + 40)
+
+            new_win.setGeometry(new_x, new_y, curr_geom.width(), curr_geom.height())
+            new_win.show()
+            new_win.raise_()
+            if self.adb and res.serial:
+                self.adb.ensure_device_awake(res.serial)
+            self.status_bar.showMessage(f"❐ Dual screen aktif: {res.device_name} terbuka di jendela baru!", 5000)
+        except Exception as e:
+            logger.error(f"Error initializing dual screen window for {res.serial}: {e}", exc_info=True)
+            QMessageBox.warning(self, "Dual Screen Error", f"Gagal menginisialisasi jendela kedua ({res.serial}):\n\n{e}")
 
     # Alias for compatibility
     _on_dual_screen_success = _on_dual_screen_ready

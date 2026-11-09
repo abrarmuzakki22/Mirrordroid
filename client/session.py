@@ -7,6 +7,7 @@ import os
 import socket
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import dataclass
 from typing import List, Optional, Tuple, Any
@@ -61,67 +62,76 @@ def find_server_jar() -> str:
     )
 
 
+_PORT_ALLOC_LOCK = threading.Lock()
+_IN_USE_PORTS = set()
+
+
 def allocate_device_ports(serial: str, adb: Optional[AdbManager] = None) -> Tuple[int, int, int]:
     """
     Allocates collision-free (video_port, control_port, audio_port) on 127.0.0.1.
     Allows running multiple MirrorDroid windows simultaneously for different devices.
+    Thread-safe to prevent race conditions during dual-screen startup.
     """
-    other_device_ports = set()
-    own_forwards = {}
+    with _PORT_ALLOC_LOCK:
+        other_device_ports = set(_IN_USE_PORTS)
+        own_forwards = {}
 
-    if adb:
-        try:
-            res = adb._run_adb(["forward", "--list"], timeout=3)
-            for line in (res.stdout or "").strip().splitlines():
-                parts = line.split()
-                if len(parts) >= 3 and parts[1].startswith("tcp:"):
-                    try:
-                        p = int(parts[1].split(":")[1])
-                        dev_serial = parts[0]
-                        sock_name = parts[2]
-                        if dev_serial == serial:
-                            own_forwards[sock_name] = p
-                        else:
-                            other_device_ports.add(p)
-                    except Exception:
-                        pass
-        except Exception:
-            pass
-
-    # Check slots: slot 0 (27183..27185), slot 1 (27193..27195), etc.
-    for slot in range(20):
-        v = BASE_VIDEO_PORT + slot * 10
-        c = BASE_CONTROL_PORT + slot * 10
-        a = BASE_AUDIO_PORT + slot * 10
-
-        # Cannot conflict with other devices' existing forwards
-        if v in other_device_ports or c in other_device_ports or a in other_device_ports:
-            continue
-
-        # Check local socket availability
-        conflict = False
-        for p in (v, c, a):
+        if adb:
             try:
-                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-                    s.settimeout(0.1)
-                    s.bind(('127.0.0.1', p))
-            except OSError:
-                # If this port is already forwarded for THIS device, it's fine to reuse
-                if p not in own_forwards.values():
-                    conflict = True
-                    break
+                res = adb._run_adb(["forward", "--list"], timeout=3)
+                for line in (res.stdout or "").strip().splitlines():
+                    parts = line.split()
+                    if len(parts) >= 3 and parts[1].startswith("tcp:"):
+                        try:
+                            p = int(parts[1].split(":")[1])
+                            dev_serial = parts[0]
+                            sock_name = parts[2]
+                            if dev_serial == serial:
+                                own_forwards[sock_name] = p
+                            else:
+                                other_device_ports.add(p)
+                        except Exception:
+                            pass
+            except Exception:
+                pass
 
-        if not conflict:
-            logger.info(f"Allocated ports for {serial}: video={v}, control={c}, audio={a} (slot {slot})")
-            return v, c, a
+        # Check slots: slot 0 (27183..27185), slot 1 (27193..27195), etc.
+        for slot in range(20):
+            v = BASE_VIDEO_PORT + slot * 10
+            c = BASE_CONTROL_PORT + slot * 10
+            a = BASE_AUDIO_PORT + slot * 10
 
-    # Fallback: dynamically let OS pick available ports
-    def _free_port():
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            s.bind(('127.0.0.1', 0))
-            return s.getsockname()[1]
+            # Cannot conflict with other devices' existing forwards or pending in-use ports
+            if v in other_device_ports or c in other_device_ports or a in other_device_ports:
+                continue
 
-    return _free_port(), _free_port(), _free_port()
+            # Check local socket availability
+            conflict = False
+            for p in (v, c, a):
+                try:
+                    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                        s.settimeout(0.1)
+                        s.bind(('127.0.0.1', p))
+                except OSError:
+                    # If this port is already forwarded for THIS device, it's fine to reuse
+                    if p not in own_forwards.values():
+                        conflict = True
+                        break
+
+            if not conflict:
+                _IN_USE_PORTS.update([v, c, a])
+                logger.info(f"Allocated ports for {serial}: video={v}, control={c}, audio={a} (slot {slot})")
+                return v, c, a
+
+        # Fallback: dynamically let OS pick available ports
+        def _free_port():
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                s.bind(('127.0.0.1', 0))
+                p = s.getsockname()[1]
+                _IN_USE_PORTS.add(p)
+                return p
+
+        return _free_port(), _free_port(), _free_port()
 
 
 @dataclass
@@ -207,7 +217,7 @@ def start_device_session(
 
     # Kill old server process on this device only
     adb.kill_server(serial)
-    time.sleep(0.4)
+    time.sleep(0.15)
 
     # Ensure device display is awake so MediaCodec/VirtualDisplay produces active frames
     try:
@@ -228,7 +238,7 @@ def start_device_session(
         audio_dup=audio_dup,
         audio_source=audio_source,
     )
-    time.sleep(0.8)
+    time.sleep(0.2)
 
     if server_process.poll() is not None:
         try:

@@ -128,6 +128,7 @@ def test_adb_server_processes_isolation():
     """AdbManager must track server processes by serial so killing one does not stop the other."""
     from client.adb import AdbManager
     adb = AdbManager()
+    adb._run_adb = MagicMock()
     proc1 = MagicMock()
     proc2 = MagicMock()
 

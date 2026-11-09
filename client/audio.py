@@ -392,11 +392,13 @@ class AudioPlayer(QObject if PYSIDE_AUDIO_AVAILABLE else object):
                 f"buffer={buffer_bytes}B, volume={self._volume:.2f}"
             )
 
-    def _on_sink_state_changed(self, new_state):
+    @Slot()
+    def _on_sink_state_changed(self):
         """Monitors QAudioSink state changes and recovers automatically if device stalls or suspends."""
-        if not PYSIDE_AUDIO_AVAILABLE or self._closed:
+        if not PYSIDE_AUDIO_AVAILABLE or self._closed or not self._sink:
             return
         try:
+            new_state = self._sink.state()
             state_name = getattr(new_state, 'name', str(new_state))
             if state_name == "SuspendedState":
                 logger.info("AudioSink entered SuspendedState, resuming...")
