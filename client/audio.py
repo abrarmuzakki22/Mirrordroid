@@ -397,15 +397,16 @@ class AudioPlayer(QObject if PYSIDE_AUDIO_AVAILABLE else object):
         if not PYSIDE_AUDIO_AVAILABLE or self._closed:
             return
         try:
-            from PySide6.QtMultimedia import QAudio
-            if new_state == QAudio.State.SuspendedState:
+            state_name = getattr(new_state, 'name', str(new_state))
+            if state_name == "SuspendedState":
                 logger.info("AudioSink entered SuspendedState, resuming...")
                 if self._sink and not self._closed:
                     self._sink.resume()
-            elif new_state == QAudio.State.StoppedState:
+            elif state_name == "StoppedState":
                 if self._sink and not self._closed:
                     err = self._sink.error()
-                    if err != QAudio.Error.NoError:
+                    err_val = getattr(err, 'value', 0)
+                    if err_val != 0:
                         logger.warning(f"AudioSink stopped with error {err}, recovering sink...")
                         self._init_audio_sink()
         except Exception as e:
@@ -462,30 +463,30 @@ class AudioPlayer(QObject if PYSIDE_AUDIO_AVAILABLE else object):
                     self._consecutive_zeros = 0
                 elif written == 0:
                     self._consecutive_zeros += 1
-                    # Recover sink if stalled or stuck in suspended/stopped state
-                    if self._sink:
-                        from PySide6.QtMultimedia import QAudio
-                        state = self._sink.state()
-                        if state == QAudio.State.SuspendedState:
+                    # Sink internal ring-buffer is momentarily full.
+                    # Only recover if stalled for many consecutive chunks.
+                    if self._sink and self._consecutive_zeros >= 30:
+                        state_name = getattr(self._sink.state(), 'name', '')
+                        err_val = getattr(self._sink.error(), 'value', 0)
+                        if state_name == "SuspendedState":
                             try:
                                 self._sink.resume()
                             except Exception:
                                 pass
-                        elif state == QAudio.State.StoppedState or self._sink.error() != QAudio.Error.NoError:
-                            logger.warning(f"AudioSink not running (state={state}, error={self._sink.error()}), recovering...")
+                        elif state_name == "StoppedState" or err_val != 0 or self._consecutive_zeros >= 60:
+                            logger.warning(f"AudioSink stalled (consecutive_zeros={self._consecutive_zeros}, state={state_name}, error={self._sink.error()}), recovering sink...")
+                            self._consecutive_zeros = 0
                             self._init_audio_sink()
                             break
-                    if self._consecutive_zeros >= 15:
-                        logger.warning(f"AudioSink stalled (15 consecutive zero writes), re-initializing sink...")
-                        self._consecutive_zeros = 0
-                        self._init_audio_sink()
                     break
                 else:
-                    logger.warning(
-                        f"QIODevice.write error {written}, sink error: "
-                        f"{self._sink.error() if self._sink else 'none'}"
-                    )
-                    self._init_audio_sink()
+                    err_val = getattr(self._sink.error(), 'value', 0) if self._sink else 0
+                    if err_val != 0:
+                        logger.warning(
+                            f"QIODevice.write error {written}, sink error: "
+                            f"{self._sink.error() if self._sink else 'none'}"
+                        )
+                        self._init_audio_sink()
                     break
 
         except Exception as e:

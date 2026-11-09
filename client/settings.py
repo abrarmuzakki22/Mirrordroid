@@ -4,7 +4,7 @@
 import json
 import logging
 import os
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List, Optional
 
 try:
@@ -108,6 +108,7 @@ class AppSettings:
     # Connection & state
     last_serial: str = ""              # Last connected device serial
     last_wifi_ip: str = ""             # Last connected Wi-Fi IP:port
+    known_wifi_ips: list[str] = field(default_factory=list)  # All known Wi-Fi endpoints
     window_geometry: Optional[bytes] = None  # Saved window geometry
     always_on_top: bool = False        # Keep window above other applications
 
@@ -191,6 +192,14 @@ class SettingsManager:
 
             self._settings.last_serial = str(self._qsettings.value("device/last_serial", ""))
             self._settings.last_wifi_ip = str(self._qsettings.value("device/last_wifi_ip", ""))
+            raw_ips = str(self._qsettings.value("device/known_wifi_ips", ""))
+            loaded_ips = [ip.strip() for ip in raw_ips.split(",") if ip.strip()]
+            for default_candidate in ["192.168.1.6:43855", "192.168.1.10:38299"]:
+                if default_candidate not in loaded_ips:
+                    loaded_ips.append(default_candidate)
+            if self._settings.last_wifi_ip and self._settings.last_wifi_ip not in loaded_ips:
+                loaded_ips.append(self._settings.last_wifi_ip)
+            self._settings.known_wifi_ips = loaded_ips
 
             geom = self._qsettings.value("window/geometry", None)
             if geom is not None and isinstance(geom, (bytes, QByteArray)):
@@ -239,6 +248,9 @@ class SettingsManager:
 
             self._qsettings.setValue("device/last_serial", self._settings.last_serial)
             self._qsettings.setValue("device/last_wifi_ip", self._settings.last_wifi_ip)
+            if self._settings.last_wifi_ip and self._settings.last_wifi_ip not in self._settings.known_wifi_ips:
+                self._settings.known_wifi_ips.append(self._settings.last_wifi_ip)
+            self._qsettings.setValue("device/known_wifi_ips", ",".join(self._settings.known_wifi_ips))
 
             if self._settings.window_geometry is not None:
                 self._qsettings.setValue("window/geometry", QByteArray(self._settings.window_geometry))
@@ -259,6 +271,14 @@ class SettingsManager:
             logger.info("Application settings saved.")
         except Exception as e:
             logger.error(f"Error saving settings: {e}")
+
+    def add_known_wifi_ip(self, ip: str):
+        """Adds a verified Wi-Fi endpoint to persistent known list."""
+        if ip and ":" in ip:
+            if ip not in self._settings.known_wifi_ips:
+                self._settings.known_wifi_ips.append(ip)
+            self._settings.last_wifi_ip = ip
+            self.save()
 
     def get_keymap(self, profile_name: str) -> Dict[str, Any]:
         """Returns keymap dict for given profile, with fallback to disk and DEFAULT_KEYMAPS."""

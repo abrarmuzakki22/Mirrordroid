@@ -27,6 +27,9 @@ if sys.platform == "win32":
     for base in search_dirs:
         if not os.path.isdir(base):
             continue
+        for p in [os.path.join(base, "PySide6", "plugins"), os.path.join(base, "plugins")]:
+            if os.path.isdir(p) and "QT_PLUGIN_PATH" not in os.environ:
+                os.environ["QT_PLUGIN_PATH"] = p
         for sub in ["av.libs", "numpy.libs", "shiboken6", "PySide6", ""]:
             d = os.path.join(base, sub) if sub else base
             if os.path.isdir(d):
@@ -324,6 +327,14 @@ def main():
         # Step 2: Device selection
         extra_serials = []
         if not serial:
+            # Reconnect all known wireless devices so multi-device setups are detected immediately
+            if hasattr(settings_mgr.current, 'known_wifi_ips'):
+                for saved_ip in settings_mgr.current.known_wifi_ips:
+                    try:
+                        adb.connect_tcp(saved_ip, timeout=2)
+                    except Exception:
+                        pass
+
             devices = adb.list_devices(auto_recover=True)
             ready_devices = [d for d in devices if d.state == DeviceState.DEVICE]
 

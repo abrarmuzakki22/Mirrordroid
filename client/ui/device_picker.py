@@ -212,32 +212,40 @@ class DevicePicker(QDialog if PYSIDE_AVAILABLE else object):
         )
         if saved_ip and not self.ip_input.text().strip():
             self.ip_input.setText(saved_ip)
-        if not self._devices:
-            threading.Thread(target=self._auto_discover_wireless, args=(saved_ip,), daemon=True).start()
+        threading.Thread(target=self._auto_discover_wireless, args=(saved_ip,), daemon=True).start()
 
     def _auto_discover_wireless(self, saved_ip: str):
         found = False
+        connected_serials = {d.serial for d in self._devices}
+        
+        # 1. Discover active mDNS wireless debugging devices
         try:
             targets = self.adb.discover_mdns_services(timeout=2)
             for t in targets:
-                try:
-                    self.adb.connect_tcp(t, timeout=3)
-                    found = True
-                    self.settings_manager.current.last_wifi_ip = t
-                    self.settings_manager.save()
-                    QTimer.singleShot(0, lambda target=t: self.ip_input.setText(target))
-                    break
-                except Exception:
-                    pass
+                if t not in connected_serials:
+                    try:
+                        self.adb.connect_tcp(t, timeout=2)
+                        connected_serials.add(t)
+                        found = True
+                        self.settings_manager.add_known_wifi_ip(t)
+                    except Exception:
+                        pass
         except Exception:
             pass
 
-        if not found and saved_ip:
-            try:
-                self.adb.connect_tcp(saved_ip, timeout=3)
-                found = True
-            except Exception:
-                pass
+        # 2. Reconnect all known/saved Wi-Fi endpoints (e.g. Infinix, Oppo)
+        candidates = list(getattr(self.settings_manager.current, 'known_wifi_ips', []))
+        if saved_ip and saved_ip not in candidates:
+            candidates.append(saved_ip)
+
+        for candidate in candidates:
+            if candidate and candidate not in connected_serials:
+                try:
+                    self.adb.connect_tcp(candidate, timeout=2)
+                    connected_serials.add(candidate)
+                    found = True
+                except Exception:
+                    pass
 
         if found:
             QTimer.singleShot(200, lambda: self.refresh_devices(force=True))
@@ -252,19 +260,21 @@ class DevicePicker(QDialog if PYSIDE_AVAILABLE else object):
         # dialog is open; explicit refresh still performs full recovery.
         if not self.ip_input.hasFocus():
             self.refresh_devices(auto_recover=False)
-            if not self._devices:
-                # Passive check for wireless mDNS devices
-                try:
-                    targets = self.adb.discover_mdns_services(timeout=1)
-                    for t in targets:
+            connected = {d.serial for d in self._devices}
+            known = getattr(self.settings_manager.current, 'known_wifi_ips', [])
+            missing = [ip for ip in known if ip and ip not in connected]
+            if missing:
+                def probe_missing():
+                    reconnected = False
+                    for ip in missing:
                         try:
-                            self.adb.connect_tcp(t, timeout=2)
-                            self.refresh_devices(force=True)
-                            break
+                            self.adb.connect_tcp(ip, timeout=1.5)
+                            reconnected = True
                         except Exception:
                             pass
-                except Exception:
-                    pass
+                    if reconnected:
+                        QTimer.singleShot(100, lambda: self.refresh_devices(force=True))
+                threading.Thread(target=probe_missing, daemon=True).start()
 
     def _init_ui(self):
         root = QVBoxLayout(self)

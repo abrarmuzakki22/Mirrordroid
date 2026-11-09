@@ -86,6 +86,18 @@ try:
 except Exception:
     pass
 
+try:
+    import PySide6
+    qt_plugins_base = os.path.join(os.path.dirname(PySide6.__file__), 'plugins')
+    for plug_sub in ('platforms', 'styles', 'imageformats', 'iconengines', 'multimedia'):
+        plug_dir = os.path.join(qt_plugins_base, plug_sub)
+        if os.path.isdir(plug_dir):
+            for dll in glob.glob(os.path.join(plug_dir, '*.dll')):
+                binaries.append((dll, os.path.join('PySide6', 'plugins', plug_sub)))
+                binaries.append((dll, plug_sub))
+except Exception:
+    pass
+
 # Comprehensive exclusion list to prevent hundreds of megabytes of Qt/QML/WebEngine bloat
 excludes = [
     'tkinter', 'matplotlib', 'scipy', 'torch',

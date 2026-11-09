@@ -143,7 +143,7 @@ def test_adb_server_processes_isolation():
 
 
 def test_audio_sink_stall_recovery():
-    """AudioPlayer write_pcm automatically recovers if QAudioSink stalls with 15 zero writes."""
+    """AudioPlayer write_pcm automatically recovers if QAudioSink stalls."""
     from client.audio import AudioPlayer
     handshake = MagicMock()
     handshake.sample_rate = 48000
@@ -154,10 +154,13 @@ def test_audio_sink_stall_recovery():
         player = AudioPlayer(handshake)
         player._io_device = MagicMock()
         player._io_device.write.return_value = 0  # Simulate stalled sink
+        player._sink = MagicMock()
+        player._sink.state.return_value.name = "StoppedState"
+        player._sink.error.return_value.value = 1
 
         with patch.object(player, "_init_audio_sink") as mock_init:
             dummy_pcm = b"\x00" * 400
-            for _ in range(16):
+            for _ in range(35):
                 player.write_pcm(dummy_pcm)
             mock_init.assert_called()
 

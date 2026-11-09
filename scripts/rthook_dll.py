@@ -18,6 +18,9 @@ if sys.platform == "win32":
     for base in search_dirs:
         if not os.path.isdir(base):
             continue
+        for p in [os.path.join(base, "PySide6", "plugins"), os.path.join(base, "plugins")]:
+            if os.path.isdir(p) and "QT_PLUGIN_PATH" not in os.environ:
+                os.environ["QT_PLUGIN_PATH"] = p
         for sub in ["av.libs", "numpy.libs", "shiboken6", "PySide6", ""]:
             d = os.path.join(base, sub) if sub else base
             if os.path.isdir(d):
