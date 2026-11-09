@@ -821,6 +821,22 @@ class AdbManager:
             logger.warning(f"Failed to set stay awake on {serial}: {e}")
             return False
 
+    def ensure_device_awake(self, serial: str) -> bool:
+        """
+        Wakes up the device display if asleep or dozing so MediaCodec/VirtualDisplay can stream frames.
+        """
+        try:
+            res = self._run_adb(["-s", serial, "shell", "dumpsys", "power"], timeout=3)
+            out = res.stdout or ""
+            if "mWakefulness=Asleep" in out or "mWakefulness=Dozing" in out:
+                logger.info(f"Device {serial} is asleep, sending KEYCODE_WAKEUP (224)...")
+                self._run_adb(["-s", serial, "shell", "input", "keyevent", "224"], timeout=3)
+                time.sleep(0.2)
+                return True
+        except Exception as e:
+            logger.warning(f"Could not check or wake device {serial}: {e}")
+        return False
+
     def enable_wifi_mode(self, serial: str, port: int = 5555) -> str:
         """
         Enables Wi-Fi ADB on the device.

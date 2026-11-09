@@ -1672,7 +1672,7 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
                         self._switch_device(picker.selected_device.serial)
 
     def _switch_device(self, new_serial: str):
-        """Seamlessly switches the current window to another connected Android device."""
+        """Seamlessly switches the current window to another connected Android device without freezing GUI."""
         logger.info(f"Switching device from {self.serial} to {new_serial}...")
         self.status_bar.showMessage(f"Sedang beralih ke {new_serial}...", 0)
         if hasattr(self, 'video_widget') and hasattr(self.video_widget, 'show_connecting'):
@@ -1688,56 +1688,94 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
             except Exception:
                 pass
 
-        # Stop old device pipelines cleanly
-        self._stop_audio_pipeline()
-
         if getattr(self, '_screen_power_off', False):
             self._sync_adb_screen_power(2)
             self._screen_power_off = False
 
-        if hasattr(self, 'video_thread') and self.video_thread:
-            try:
-                self.video_thread.stop()
-            except Exception:
-                pass
-
-        if hasattr(self, 'decoder') and self.decoder:
-            try:
-                self.decoder.close()
-            except Exception:
-                pass
-
-        if hasattr(self, 'controller') and self.controller:
-            try:
-                self.controller.close()
-            except Exception:
-                pass
-            self.controller = None
-
-        if hasattr(self, 'reader') and self.reader:
-            try:
-                self.reader.close()
-            except Exception:
-                pass
-            self.reader = None
-
-        if hasattr(self, 'audio_reader') and self.audio_reader:
-            try:
-                self.audio_reader.close()
-            except Exception:
-                pass
-            self.audio_reader = None
-
+        # Snapshot old resources to tear down in background worker (never block Qt GUI thread)
+        old_video_thread = getattr(self, 'video_thread', None)
+        old_decoder = getattr(self, 'decoder', None)
+        old_reader = getattr(self, 'reader', None)
+        old_controller = getattr(self, 'controller', None)
+        old_audio_thread = getattr(self, 'audio_thread', None)
+        old_audio_player = getattr(self, 'audio_player', None)
+        old_audio_reader = getattr(self, 'audio_reader', None)
+        old_audio_worker = getattr(self, '_audio_worker', None)
         old_serial = self.serial
-        if old_serial:
-            try:
-                self.adb.kill_server(old_serial)
-                self.adb.remove_all_forwards(old_serial)
-            except Exception:
-                pass
+
+        # Unlink immediately from main window state
+        self.video_thread = None
+        self.decoder = None
+        self.reader = None
+        self.controller = None
+        self.audio_thread = None
+        self.audio_player = None
+        self.audio_reader = None
+        self._audio_worker = None
+        self._audio_connecting = False
+        self._stream_dead = False
+        self._reconnecting = False
 
         def worker():
             try:
+                # 1. Clean up old resources in background thread
+                if old_audio_worker:
+                    try:
+                        old_audio_worker.stop()
+                        if hasattr(old_audio_worker, 'wait'):
+                            old_audio_worker.wait(500)
+                    except Exception:
+                        pass
+                if old_audio_thread:
+                    try:
+                        old_audio_thread.stop()
+                    except Exception:
+                        pass
+                if old_audio_player:
+                    try:
+                        old_audio_player.close()
+                    except Exception:
+                        pass
+                if old_audio_reader:
+                    try:
+                        old_audio_reader.close()
+                    except Exception:
+                        pass
+                if old_video_thread:
+                    try:
+                        old_video_thread.stop()
+                    except Exception:
+                        pass
+                if old_decoder:
+                    try:
+                        old_decoder.close()
+                    except Exception:
+                        pass
+                if old_reader:
+                    try:
+                        old_reader.close()
+                    except Exception:
+                        pass
+                if old_controller:
+                    try:
+                        old_controller.close()
+                    except Exception:
+                        pass
+                if old_serial and self.adb:
+                    try:
+                        self.adb.kill_server(old_serial)
+                        self.adb.remove_all_forwards(old_serial)
+                    except Exception:
+                        pass
+
+                # 2. Ensure target device is awake so encoder outputs frames immediately
+                if self.adb:
+                    try:
+                        self.adb.ensure_device_awake(new_serial)
+                    except Exception:
+                        pass
+
+                # 3. Start session for target device
                 from client.session import start_device_session
                 s = self.settings_manager.current
                 res = start_device_session(
@@ -1750,7 +1788,7 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
                     audio_enabled=s.audio_enabled,
                     audio_dup=s.audio_dup,
                     audio_source=s.audio_source,
-                    timeout=10.0
+                    timeout=12.0
                 )
                 QTimer.singleShot(0, lambda: self._on_switch_device_success(res))
             except Exception as e:
@@ -1769,6 +1807,8 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         self.audio_reader = res.audio_reader
         self.audio_handshake = res.audio_handshake
         self.decoder = H264Decoder()
+        self._stream_dead = False
+        self._reconnecting = False
 
         self.setWindowTitle(f"MirrorDroid Ultra — {res.device_name} ({res.serial})")
         if hasattr(self, 'device_chip_label') and self.device_chip_label:
@@ -1783,6 +1823,26 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
 
         self.video_widget.control_manager = self.controller
         self.video_widget.set_device_dimensions(res.handshake.width, res.handshake.height)
+
+        # Dynamic reconnect callback for active serial
+        def reconnect_active_device():
+            s = self.settings_manager.current
+            from client.session import start_device_session
+            r = start_device_session(
+                serial=res.serial,
+                adb=self.adb,
+                max_size=s.max_size,
+                bit_rate=s.bit_rate,
+                max_fps=s.max_fps,
+                no_control=False,
+                audio_enabled=s.audio_enabled,
+                audio_dup=s.audio_dup,
+                audio_source=s.audio_source,
+                timeout=12.0
+            )
+            return r.reader, r.handshake, r.controller
+
+        self.reconnect_callback = reconnect_active_device
 
         self._init_video_pipeline()
         self._init_audio_pipeline()
@@ -1821,6 +1881,13 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
 
         def worker():
             try:
+                # Ensure device awake
+                if self.adb:
+                    try:
+                        self.adb.ensure_device_awake(target_serial)
+                    except Exception:
+                        pass
+
                 from client.session import start_device_session
                 s = self.settings_manager.current
                 res = start_device_session(
@@ -1899,6 +1966,9 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         new_win.raise_()
         self.status_bar.showMessage(f"❐ Dual screen aktif: {res.device_name} terbuka di jendela baru!", 5000)
 
+    # Alias for compatibility
+    _on_dual_screen_success = _on_dual_screen_ready
+
     def _init_video_pipeline(self):
         self.decoder.initialize()
         self.video_thread = VideoThread(self.reader, self.decoder, self)
@@ -1917,7 +1987,9 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
             latest_frame = f
         self.video_thread._frame_pending = False
         if latest_frame is not None:
-            self.video_widget.update_frame(latest_frame)
+            if hasattr(self, 'video_widget') and self.video_widget:
+                self.video_widget.clear_overlay()
+                self.video_widget.update_frame(latest_frame)
             if getattr(self, '_recording', False) and getattr(self, '_recorder', None):
                 self._recorder.write_video_frame(latest_frame)
 

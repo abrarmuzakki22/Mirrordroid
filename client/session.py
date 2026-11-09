@@ -209,6 +209,13 @@ def start_device_session(
     adb.kill_server(serial)
     time.sleep(0.4)
 
+    # Ensure device display is awake so MediaCodec/VirtualDisplay produces active frames
+    try:
+        if hasattr(adb, 'ensure_device_awake'):
+            adb.ensure_device_awake(serial)
+    except Exception:
+        pass
+
     # Launch server on Android
     server_process = adb.launch_server(
         serial,

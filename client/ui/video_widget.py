@@ -205,6 +205,16 @@ class VideoWidget(QWidget if PYSIDE_AVAILABLE else object):
         self._overlay_message = message
         self.update()
 
+    def show_connecting(self, title: str = "Beralih Device...", subtitle: str = ""):
+        """Shows a connection status overlay during device switching."""
+        msg = f"{title}\n{subtitle}" if subtitle else title
+        self.show_overlay(msg)
+
+    def show_disconnected(self, title: str = "Terputus", subtitle: str = ""):
+        """Shows a disconnected overlay message."""
+        msg = f"{title}\n{subtitle}" if subtitle else title
+        self.show_overlay(msg)
+
     def clear_overlay(self):
         if self._overlay_message is not None:
             self._overlay_message = None
