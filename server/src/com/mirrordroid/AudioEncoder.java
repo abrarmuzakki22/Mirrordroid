@@ -65,7 +65,22 @@ public class AudioEncoder implements Runnable {
             // 2. Initialize AudioRecord
             recorder = createAudioRecord();
             if (recorder == null || recorder.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
-                System.err.println("[MirrorDroid] Audio capture unavailable on this device.");
+                System.err.println("[MirrorDroid] Audio capture unavailable on this device. Keeping stream alive in silent mode.");
+                ByteBuffer silentHeader = ByteBuffer.allocate(12);
+                while (running) {
+                    try {
+                        Thread.sleep(1000);
+                        silentHeader.clear();
+                        silentHeader.putLong(System.nanoTime() / 1000L);
+                        silentHeader.putInt(0);
+                        out.write(silentHeader.array());
+                        out.flush();
+                    } catch (IOException e) {
+                        break;
+                    } catch (InterruptedException ignored) {
+                        break;
+                    }
+                }
                 return;
             }
 
@@ -578,6 +593,14 @@ public class AudioEncoder implements Runnable {
                     System.out.println("[MirrorDroid] AudioPolicy record active (duplicateOnDevice=" + audioDup + ")");
                     return record;
                 }
+                if (!audioDup) {
+                    // Some OEM ROMs (ColorOS/HyperOS) reject ROUTE_FLAG_LOOP_BACK without render; try render loopback
+                    record = createAudioPolicyRecord(true);
+                    if (record != null && record.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) {
+                        System.out.println("[MirrorDroid] AudioPolicy record active with LOOP_BACK_RENDER fallback.");
+                        return record;
+                    }
+                }
                 System.out.println("[MirrorDroid] AudioPolicy unavailable; trying fallback internal capture.");
             } else if (audioDup) {
                 System.out.println("[MirrorDroid] Android < 13: Framework cannot duplicate internal audio to speaker; capturing via REMOTE_SUBMIX (phone speaker muted).");
@@ -599,7 +622,20 @@ public class AudioEncoder implements Runnable {
                 return playbackRecord;
             }
 
-            System.err.println("[MirrorDroid] Internal audio capture failed: neither REMOTE_SUBMIX nor AudioPlaybackCapture could be initialized.");
+            // 4. Fallback for older Android (e.g. Android 11 / Transsion) or restricted OEM ROMs
+            // where internal loopback is blocked by the OS: Fall back to hardware audio input
+            // so audio still plays rather than breaking the entire stream!
+            System.out.println("[MirrorDroid] Internal loopback blocked by OS/ROM; falling back to device audio input...");
+            AudioRecord micRecord = tryAudioRecord(android.media.MediaRecorder.AudioSource.MIC, bufferSize, "MIC (Device Fallback)");
+            if (micRecord != null) {
+                return micRecord;
+            }
+            AudioRecord defRecord = tryAudioRecord(android.media.MediaRecorder.AudioSource.DEFAULT, bufferSize, "DEFAULT (Device Fallback)");
+            if (defRecord != null) {
+                return defRecord;
+            }
+
+            System.err.println("[MirrorDroid] Audio capture failed on all sources.");
             return null;
         } finally {
             if (isAndroid11) {

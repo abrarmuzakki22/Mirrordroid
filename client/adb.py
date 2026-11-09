@@ -104,6 +104,7 @@ class AdbManager:
 
     def __init__(self, adb_path: Optional[str] = None):
         self._adb_path = adb_path
+        self._server_processes: Dict[str, subprocess.Popen] = {}
         self._server_process: Optional[subprocess.Popen] = None
         self._last_daemon_restart = float("-inf")
         self._last_hard_reset = float("-inf")
@@ -617,6 +618,7 @@ class AdbManager:
         t_out.start()
         t_err.start()
 
+        self._server_processes[serial] = process
         self._server_process = process
         return process
 
@@ -637,26 +639,37 @@ class AdbManager:
         except (AdbError, subprocess.TimeoutExpired):
             pass
 
-        self.stop_local_shell()
+        self.stop_local_shell(serial)
 
-    def stop_local_shell(self):
-        """Stops the local `adb shell` client that streams from the device.
+    def stop_local_shell(self, serial: Optional[str] = None):
+        """Stops the local `adb shell` client for `serial` (or all if serial is None).
 
         A stale client keeps a dead USB transport pinned inside the host ADB
         daemon; terminating it early lets the daemon release the tunnel.
         """
-        process = self._server_process
-        self._server_process = None
-        if process is None:
-            return
-        try:
-            process.terminate()
-            process.wait(timeout=2)
-        except (subprocess.TimeoutExpired, OSError):
+        targets = []
+        if serial:
+            p = self._server_processes.pop(serial, None)
+            if p:
+                targets.append(p)
+            if self._server_process is p:
+                self._server_process = next(iter(self._server_processes.values()), None)
+        else:
+            targets = list(self._server_processes.values())
+            self._server_processes.clear()
+            if self._server_process and self._server_process not in targets:
+                targets.append(self._server_process)
+            self._server_process = None
+
+        for process in targets:
             try:
-                process.kill()
-            except OSError:
-                pass
+                process.terminate()
+                process.wait(timeout=1.5)
+            except (subprocess.TimeoutExpired, OSError):
+                try:
+                    process.kill()
+                except OSError:
+                    pass
 
     # --- Port Forwarding ---
 

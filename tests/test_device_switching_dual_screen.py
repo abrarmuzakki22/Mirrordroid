@@ -122,3 +122,42 @@ def test_multi_window_close_does_not_kill_other_window():
     assert remaining[0] is mock_win2
 
     ACTIVE_WINDOWS.clear()
+
+
+def test_adb_server_processes_isolation():
+    """AdbManager must track server processes by serial so killing one does not stop the other."""
+    from client.adb import AdbManager
+    adb = AdbManager()
+    proc1 = MagicMock()
+    proc2 = MagicMock()
+
+    adb._server_processes["DEVICE_1"] = proc1
+    adb._server_processes["DEVICE_2"] = proc2
+
+    # Killing DEVICE_1 should only terminate proc1
+    adb.kill_server("DEVICE_1")
+    proc1.terminate.assert_called_once()
+    proc2.terminate.assert_not_called()
+    assert "DEVICE_1" not in adb._server_processes
+    assert adb._server_processes["DEVICE_2"] is proc2
+
+
+def test_audio_sink_stall_recovery():
+    """AudioPlayer write_pcm automatically recovers if QAudioSink stalls with 15 zero writes."""
+    from client.audio import AudioPlayer
+    handshake = MagicMock()
+    handshake.sample_rate = 48000
+    handshake.channels = 2
+
+    with patch("client.audio.QAudioSink") as mock_sink_cls, \
+         patch("client.audio.QMediaDevices") as mock_devices:
+        player = AudioPlayer(handshake)
+        player._io_device = MagicMock()
+        player._io_device.write.return_value = 0  # Simulate stalled sink
+
+        with patch.object(player, "_init_audio_sink") as mock_init:
+            dummy_pcm = b"\x00" * 400
+            for _ in range(16):
+                player.write_pcm(dummy_pcm)
+            mock_init.assert_called()
+

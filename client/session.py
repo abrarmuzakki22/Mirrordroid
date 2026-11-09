@@ -205,7 +205,7 @@ def start_device_session(
                 logger.warning(f"Audio forward failed: {fe}")
                 actual_audio_port = None
 
-    # Kill old server process on this device
+    # Kill old server process on this device only
     adb.kill_server(serial)
     time.sleep(0.4)
 
@@ -221,7 +221,7 @@ def start_device_session(
         audio_dup=audio_dup,
         audio_source=audio_source,
     )
-    time.sleep(0.5)
+    time.sleep(0.8)
 
     if server_process.poll() is not None:
         try:
@@ -242,7 +242,7 @@ def start_device_session(
         try:
             logger.info(f"Probing Direct Wi-Fi LAN to {target_ip}:{BASE_VIDEO_PORT}...")
             direct_reader = VideoStreamReader(host=target_ip, port=BASE_VIDEO_PORT)
-            handshake = direct_reader.connect_and_read_handshake(timeout=4.0)
+            handshake = direct_reader.connect_and_read_handshake(timeout=3.5, retry_delay=0.3)
             reader = direct_reader
             direct_lan_connected = True
             logger.info(f"Direct Wi-Fi LAN active for {serial}")
@@ -322,3 +322,4 @@ def start_device_session(
         audio_port=actual_audio_port,
         is_wifi=is_wifi_device,
     )
+

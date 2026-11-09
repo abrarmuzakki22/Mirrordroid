@@ -511,10 +511,20 @@ class DevicePicker(QDialog if PYSIDE_AVAILABLE else object):
             if self.current_serial and dev.serial == self.current_serial:
                 self.connect_btn.setText("✔ Device Ini Sedang Aktif")
                 self.connect_btn.setEnabled(False)
+                self.dual_screen_btn.setText("❐ Layar Sudah Aktif")
+                self.dual_screen_btn.setEnabled(False)
+                self.dual_screen_btn.setToolTip("Perangkat ini sudah aktif. Pilih perangkat lain di daftar untuk membuka layar kedua (Dual-Screen).")
             elif self.current_serial:
                 self.connect_btn.setText("✔ Beralih ke Device Ini")
+                self.connect_btn.setEnabled(True)
+                self.dual_screen_btn.setText("❐ Buka di Layar Baru (Dual Screen)")
+                self.dual_screen_btn.setEnabled(True)
+                self.dual_screen_btn.setToolTip("Buka perangkat ini di jendela baru berdampingan tanpa menutup layar saat ini.")
             else:
                 self.connect_btn.setText("✔ Hubungkan Device")
+                self.connect_btn.setEnabled(True)
+                self.dual_screen_btn.setText("❐ Buka Layar Baru")
+                self.dual_screen_btn.setEnabled(True)
 
             if ":" in dev.serial:
                 self.settings_manager.current.last_wifi_ip = dev.serial

@@ -1805,13 +1805,17 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
     def _launch_dual_screen(self, target_serial: str):
         """Launches a second MirrorDroid window for target_serial to run dual screens simultaneously."""
         from client.session import ACTIVE_WINDOWS
-        # Check if already open
+        # If another window is already mirroring this device, focus it
         for w in list(ACTIVE_WINDOWS):
-            if getattr(w, 'serial', None) == target_serial and getattr(w, 'isVisible', lambda: False)():
+            if w is not self and getattr(w, 'serial', None) == target_serial and getattr(w, 'isVisible', lambda: False)():
                 w.activateWindow()
                 w.raise_()
                 self.status_bar.showMessage(f"Layar untuk {target_serial} sudah aktif di jendela lain.", 3000)
                 return
+
+        if target_serial == self.serial:
+            self.status_bar.showMessage(f"Perangkat {target_serial} sudah aktif di jendela ini.", 3000)
+            return
 
         self.status_bar.showMessage(f"Membuka layar baru untuk {target_serial}...", 3000)
 
@@ -1829,7 +1833,7 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
                     audio_enabled=s.audio_enabled,
                     audio_dup=s.audio_dup,
                     audio_source=s.audio_source,
-                    timeout=10.0
+                    timeout=12.0
                 )
                 QTimer.singleShot(0, lambda: self._on_dual_screen_ready(res))
             except Exception as e:
@@ -1851,6 +1855,35 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
             adb=self.adb,
         )
         register_window(new_win)
+
+        new_win.setWindowTitle(f"MirrorDroid Ultra — {res.device_name} ({res.serial})")
+        if hasattr(new_win, 'device_chip_label') and new_win.device_chip_label:
+            new_win.device_chip_label.setText(res.device_name)
+        if hasattr(new_win, 'device_conn_label') and new_win.device_conn_label:
+            conn_type = "Wi-Fi 5GHz" if res.serial and ":" in str(res.serial) else "USB Cable"
+            new_win.device_conn_label.setText(conn_type)
+        if hasattr(new_win, 'device_mode_badge') and new_win.device_mode_badge:
+            conn_badge = "LAN" if res.serial and ":" in str(res.serial) else "USB"
+            new_win.device_mode_badge.setText(conn_badge)
+
+        def reconnect_new_win():
+            from client.session import start_device_session
+            s = self.settings_manager.current
+            r = start_device_session(
+                serial=res.serial,
+                adb=self.adb,
+                max_size=s.max_size,
+                bit_rate=s.bit_rate,
+                max_fps=s.max_fps,
+                no_control=False,
+                audio_enabled=s.audio_enabled,
+                audio_dup=s.audio_dup,
+                audio_source=s.audio_source,
+                timeout=10.0
+            )
+            return r.reader, r.handshake, r.controller
+
+        new_win.reconnect_callback = reconnect_new_win
 
         # Smart multi-window positioning side-by-side
         curr_geom = self.geometry()
@@ -2995,6 +3028,18 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
             remaining = [w for w in ACTIVE_WINDOWS if w is not self and getattr(w, 'isVisible', lambda: False)()]
         except Exception:
             remaining = []
+
+        if self.serial and hasattr(self, 'adb') and self.adb:
+            other_using = any(
+                w is not self and getattr(w, 'serial', None) == self.serial and getattr(w, 'isVisible', lambda: False)()
+                for w in remaining
+            )
+            if not other_using:
+                try:
+                    self.adb.kill_server(self.serial)
+                    self.adb.remove_all_forwards(self.serial)
+                except Exception:
+                    pass
 
         logger.info("MainWindow cleanup complete.")
         super().closeEvent(event)

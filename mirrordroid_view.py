@@ -588,27 +588,30 @@ def main():
 
             adb.kill_server(serial)
             time.sleep(0.3)
+            v_port = actual_video_port or VIDEO_LOCAL_PORT
+            c_port = actual_control_port or CONTROL_LOCAL_PORT
+            a_port = actual_audio_port or AUDIO_LOCAL_PORT
             try:
-                video_port = adb.forward(serial, VIDEO_LOCAL_PORT, adb.SOCKET_NAME_VIDEO)
+                video_port = adb.forward(serial, v_port, adb.SOCKET_NAME_VIDEO)
             except Exception as fe:
                 if is_wifi_device:
-                    video_port = VIDEO_LOCAL_PORT
+                    video_port = v_port
                 else:
                     raise
 
             control_port = None
             if not args.no_control:
                 try:
-                    control_port = adb.forward(serial, CONTROL_LOCAL_PORT, adb.SOCKET_NAME_CONTROL)
+                    control_port = adb.forward(serial, c_port, adb.SOCKET_NAME_CONTROL)
                 except Exception as fe:
                     if is_wifi_device:
-                        control_port = CONTROL_LOCAL_PORT
+                        control_port = c_port
                     else:
                         raise
 
             if audio_enabled:
                 try:
-                    adb.forward(serial, AUDIO_LOCAL_PORT, adb.SOCKET_NAME_AUDIO)
+                    adb.forward(serial, a_port, adb.SOCKET_NAME_AUDIO)
                 except Exception:
                     pass
 

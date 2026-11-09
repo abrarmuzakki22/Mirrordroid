@@ -306,6 +306,7 @@ class AudioPlayer(QObject if PYSIDE_AUDIO_AVAILABLE else object):
         self.last_sink_state = None
         self.last_sink_error = None
         self.error_message: Optional[str] = None
+        self._consecutive_zeros: int = 0
 
         if PYSIDE_AUDIO_AVAILABLE:
             self._init_audio_sink()
@@ -380,12 +381,35 @@ class AudioPlayer(QObject if PYSIDE_AUDIO_AVAILABLE else object):
             logger.error(self.error_message)
         else:
             self.error_message = None
+            try:
+                self._sink.stateChanged.connect(self._on_sink_state_changed)
+            except Exception:
+                pass
             logger.info(
                 f"QAudioSink active on '{self.device_name}': "
                 f"{target_format.sampleRate()}Hz, {target_format.channelCount()}ch, "
                 f"format={target_format.sampleFormat()}, conversion={self._conversion_mode}, "
                 f"buffer={buffer_bytes}B, volume={self._volume:.2f}"
             )
+
+    def _on_sink_state_changed(self, new_state):
+        """Monitors QAudioSink state changes and recovers automatically if device stalls or suspends."""
+        if not PYSIDE_AUDIO_AVAILABLE or self._closed:
+            return
+        try:
+            from PySide6.QtMultimedia import QAudio
+            if new_state == QAudio.State.SuspendedState:
+                logger.info("AudioSink entered SuspendedState, resuming...")
+                if self._sink and not self._closed:
+                    self._sink.resume()
+            elif new_state == QAudio.State.StoppedState:
+                if self._sink and not self._closed:
+                    err = self._sink.error()
+                    if err != QAudio.Error.NoError:
+                        logger.warning(f"AudioSink stopped with error {err}, recovering sink...")
+                        self._init_audio_sink()
+        except Exception as e:
+            logger.debug(f"Error handling sink state change: {e}")
 
     def set_output_device(self, device):
         """Switches playback to a different audio output device."""
@@ -398,7 +422,6 @@ class AudioPlayer(QObject if PYSIDE_AUDIO_AVAILABLE else object):
             return
 
         if not self._io_device:
-            logger.debug("write_pcm called but QIODevice is None.")
             return
 
         self.total_pcm_received += len(pcm_data)
@@ -436,14 +459,33 @@ class AudioPlayer(QObject if PYSIDE_AUDIO_AVAILABLE else object):
                 if written > 0:
                     self.total_pcm_written += written
                     del self._pending_buffer[:written]
+                    self._consecutive_zeros = 0
                 elif written == 0:
-                    # Sink internal ring-buffer is momentarily full; keep remaining bytes for next call
+                    self._consecutive_zeros += 1
+                    # Recover sink if stalled or stuck in suspended/stopped state
+                    if self._sink:
+                        from PySide6.QtMultimedia import QAudio
+                        state = self._sink.state()
+                        if state == QAudio.State.SuspendedState:
+                            try:
+                                self._sink.resume()
+                            except Exception:
+                                pass
+                        elif state == QAudio.State.StoppedState or self._sink.error() != QAudio.Error.NoError:
+                            logger.warning(f"AudioSink not running (state={state}, error={self._sink.error()}), recovering...")
+                            self._init_audio_sink()
+                            break
+                    if self._consecutive_zeros >= 15:
+                        logger.warning(f"AudioSink stalled (15 consecutive zero writes), re-initializing sink...")
+                        self._consecutive_zeros = 0
+                        self._init_audio_sink()
                     break
                 else:
                     logger.warning(
                         f"QIODevice.write error {written}, sink error: "
                         f"{self._sink.error() if self._sink else 'none'}"
                     )
+                    self._init_audio_sink()
                     break
 
         except Exception as e:
