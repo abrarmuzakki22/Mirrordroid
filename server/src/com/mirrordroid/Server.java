@@ -46,6 +46,7 @@ public class Server {
     private static int audioSource = 0; // 0=internal/auto, 1=mic
 
     public static void main(String[] args) {
+        Device device = null;
         try {
             parseArgs(args);
             AudioEncoder.prepareSystemContext();
@@ -60,7 +61,7 @@ public class Server {
                     + " audio=" + audioEnabled);
 
             // Get device info
-            Device device = new Device(maxSize);
+            device = new Device(maxSize);
             int width = device.getScreenWidth();
             int height = device.getScreenHeight();
             String deviceName = device.getDeviceName();
@@ -197,6 +198,11 @@ public class Server {
             e.printStackTrace();
         } finally {
             System.out.println("[MirrorDroid] Server cleaning up...");
+            if (device != null) {
+                try {
+                    device.setScreenPowerMode(2); // Always restore screen ON on exit
+                } catch (Throwable ignored) {}
+            }
             // Brief delay for clean socket teardown before process exits
             try {
                 Thread.sleep(500);

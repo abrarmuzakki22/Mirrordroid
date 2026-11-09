@@ -2424,9 +2424,21 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
             return
         self._screen_power_off = True
         self.controller.set_screen_power_mode(0)
+        self._sync_adb_screen_power(0)
         if hasattr(self, 'screen_off_btn'):
             self.screen_off_btn.setText("☀️ Screen On")
         self.status_bar.showMessage("Cast with Screen Off active (Phone screen is off)", 4000)
+
+    def _sync_adb_screen_power(self, mode: int):
+        """Asynchronously triggers cmd display power-off/power-reset via ADB for Android 12+ redundancy."""
+        if hasattr(self, 'adb') and self.adb and hasattr(self, 'serial') and self.serial:
+            def _worker():
+                try:
+                    sub = "power-off" if mode == 0 else "power-reset"
+                    self.adb.shell(self.serial, f"cmd display {sub} 0")
+                except Exception as e:
+                    logger.debug(f"ADB screen power notice: {e}")
+            threading.Thread(target=_worker, daemon=True).start()
 
     def _toggle_screen_power(self):
         if not self.controller:
@@ -2434,6 +2446,7 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         self._screen_power_off = not self._screen_power_off
         mode = 0 if self._screen_power_off else 2
         self.controller.set_screen_power_mode(mode)
+        self._sync_adb_screen_power(mode)
         if hasattr(self, 'screen_off_btn'):
             if self._screen_power_off:
                 self.screen_off_btn.setText("☀️ Screen On")
@@ -2645,11 +2658,13 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
             except Exception as e:
                 logger.warning(f"Failed to save window geometry/settings: {e}")
 
-        if getattr(self, '_screen_power_off', False) and self.controller:
-            try:
-                self.controller.set_screen_power_mode(2)
-            except Exception:
-                pass
+        if getattr(self, '_screen_power_off', False):
+            if self.controller:
+                try:
+                    self.controller.set_screen_power_mode(2)
+                except Exception:
+                    pass
+            self._sync_adb_screen_power(2)
 
         if getattr(self, '_stay_awake_applied', False) and hasattr(self, 'adb') and self.serial:
             try:

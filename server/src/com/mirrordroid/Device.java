@@ -449,19 +449,62 @@ public class Device {
      * @param mode 0 = OFF, 2 = NORMAL
      */
     public void setScreenPowerMode(int mode) {
+        boolean success = false;
+
+        // 1. Android 12+ (API 31+): Use 'cmd display power-off 0' or 'cmd display power-reset 0'
+        // This is the official and most reliable mechanism on modern Android to turn physical display
+        // panel OFF without disrupting virtual displays or screen mirroring encoders.
         try {
-            Class<?> surfaceControlClass = Class.forName("android.view.SurfaceControl");
-            IBinder token = getDisplayToken();
-            if (token == null) {
-                System.err.println("[MirrorDroid] Cannot set power mode: no display token");
-                return;
+            String subCmd = (mode == 0) ? "power-off" : "power-reset";
+            Process p = Runtime.getRuntime().exec(new String[]{"cmd", "display", subCmd, "0"});
+            int exitCode = p.waitFor();
+            if (exitCode == 0) {
+                System.out.println("[MirrorDroid] cmd display " + subCmd + " 0 SUCCESS");
+                success = true;
             }
-            Method setMethod = surfaceControlClass.getMethod(
-                    "setDisplayPowerMode", IBinder.class, int.class);
-            setMethod.invoke(null, token, mode);
-            System.out.println("[MirrorDroid] Screen power mode set to " + mode);
-        } catch (Exception e) {
-            System.err.println("[MirrorDroid] Failed to set screen power mode: " + e);
+        } catch (Throwable t) {
+            System.err.println("[MirrorDroid] cmd display power error: " + t.getMessage());
+        }
+
+        // 2. IDisplayManager.requestDisplayPower(0, state)
+        // 1 = OFF, 2 = ON
+        try {
+            Class<?> smClass = Class.forName("android.os.ServiceManager");
+            Method getService = smClass.getMethod("getService", String.class);
+            IBinder displayBinder = (IBinder) getService.invoke(null, "display");
+            if (displayBinder != null) {
+                Class<?> idmStub = Class.forName("android.hardware.display.IDisplayManager$Stub");
+                Method asInterface = idmStub.getMethod("asInterface", IBinder.class);
+                Object idm = asInterface.invoke(null, displayBinder);
+                if (idm != null) {
+                    Method req = idm.getClass().getMethod("requestDisplayPower", int.class, int.class);
+                    int state = (mode == 0) ? 1 : 2;
+                    Object res = req.invoke(idm, 0, state);
+                    if (Boolean.TRUE.equals(res)) {
+                        System.out.println("[MirrorDroid] IDisplayManager.requestDisplayPower(0, " + state + ") SUCCESS");
+                        success = true;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+
+        // 3. SurfaceControl.setDisplayPowerMode(token, mode) for Android 5 - 13
+        try {
+            IBinder token = getDisplayToken();
+            if (token != null) {
+                Class<?> surfaceControlClass = Class.forName("android.view.SurfaceControl");
+                Method setMethod = surfaceControlClass.getMethod(
+                        "setDisplayPowerMode", IBinder.class, int.class);
+                setMethod.invoke(null, token, mode);
+                System.out.println("[MirrorDroid] SurfaceControl.setDisplayPowerMode set to " + mode);
+                success = true;
+            }
+        } catch (Throwable ignored) {}
+
+        if (success) {
+            System.out.println("[MirrorDroid] Screen power mode successfully set to " + mode);
+        } else {
+            System.err.println("[MirrorDroid] Could not set screen power mode to " + mode);
         }
     }
 }
