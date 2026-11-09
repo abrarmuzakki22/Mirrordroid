@@ -683,8 +683,8 @@ class VideoWidget(QWidget if PYSIDE_AVAILABLE else object):
     def _on_wasd_timer_tick(self):
         """
         Pumps continuous analog drag MotionEvents while WASD is held (~40 Hz).
-        Smoothly interpolates stick direction and adds sub-pixel keep-alive micro-dither
-        so Android input dispatcher continuously feeds the game engine without stalling or clicking.
+        Smoothly interpolates stick direction with zero coordinate jitter or dithering,
+        giving rock-solid, emulator-grade stability in 3D and 2D games.
         """
         if not self._joystick_active or not self._pressed_wasd:
             if getattr(self, "_wasd_timer", None) and self._wasd_timer.isActive():
@@ -696,20 +696,24 @@ class VideoWidget(QWidget if PYSIDE_AVAILABLE else object):
         dev_radius = int(self.joystick_radius * self._device_height)
 
         # Smooth directional interpolation towards target vector
-        alpha = 0.50
-        self._current_stick_vec[0] += (self._target_stick_vec[0] - self._current_stick_vec[0]) * alpha
-        self._current_stick_vec[1] += (self._target_stick_vec[1] - self._current_stick_vec[1]) * alpha
+        diff_x = self._target_stick_vec[0] - self._current_stick_vec[0]
+        diff_y = self._target_stick_vec[1] - self._current_stick_vec[1]
+        dist = math.hypot(diff_x, diff_y)
+
+        if dist < 0.05:
+            self._current_stick_vec[0] = self._target_stick_vec[0]
+            self._current_stick_vec[1] = self._target_stick_vec[1]
+        else:
+            alpha = 0.70
+            self._current_stick_vec[0] += diff_x * alpha
+            self._current_stick_vec[1] += diff_y * alpha
 
         cur_x = self._current_stick_vec[0]
         cur_y = self._current_stick_vec[1]
 
-        # Keep-alive micro-dither (±1 pixel) alternates every tick so Android OS
-        # recognizes ongoing motion and never times out the touch gesture into a tap or long-click
-        self._wasd_tick_count += 1
-        dither = 1 if (self._wasd_tick_count % 2 == 0) else -1
-
-        target_x = max(0, min(self._device_width - 1, int(dev_cx + cur_x * dev_radius) + dither))
-        target_y = max(0, min(self._device_height - 1, int(dev_cy + cur_y * dev_radius)))
+        # Target coordinates: rounded directly without any micro-dither to avoid vibrating/shaking in games
+        target_x = max(0, min(self._device_width - 1, int(round(dev_cx + cur_x * dev_radius))))
+        target_y = max(0, min(self._device_height - 1, int(round(dev_cy + cur_y * dev_radius))))
         self._last_joystick_coords = (target_x, target_y)
 
         if self.control_manager:
@@ -718,8 +722,6 @@ class VideoWidget(QWidget if PYSIDE_AVAILABLE else object):
                 target_x, target_y,
                 self._device_width, self._device_height
             )
-
-        self.update()
 
         self.update()
 

@@ -918,6 +918,7 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         self._usb_repairing = False
         self._link_probe_running = False
         self._recording = False
+        self._recorder = None
         self._device_name = handshake.device_name
         self._fps_badge_live: Optional[bool] = None
 
@@ -1321,8 +1322,10 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         self.record_btn = QPushButton("⏺")
         self.record_btn.setObjectName("recordToolBtn")
         self.record_btn.setProperty("class", "toolIconBtn")
-        self.record_btn.setToolTip("Start / Stop Screen Recording")
+        self.record_btn.setToolTip("Mulai / Berhenti Rekam Layar (Disimpan di Videos/MirrorDroid, Klik Kanan untuk Buka Folder)")
         self.record_btn.clicked.connect(self._toggle_recording)
+        self.record_btn.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.record_btn.customContextMenuRequested.connect(self._open_recordings_folder)
         tb_col.addWidget(self.record_btn)
 
         # Tool 3: Install APK / Push File
@@ -1549,15 +1552,70 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
             logger.error(f"Screenshot failed: {e}")
             self.status_bar.showMessage(f"Screenshot error: {e}", 3000)
 
+    def _open_recordings_folder(self, pos=None):
+        """Opens the Videos/MirrorDroid folder in Windows File Explorer."""
+        try:
+            from client.recorder import get_default_record_dir
+            folder = get_default_record_dir()
+            if sys.platform == "win32":
+                os.startfile(folder)
+            else:
+                import subprocess
+                subprocess.Popen(["xdg-open", folder])
+        except Exception as e:
+            logger.warning(f"Could not open recordings directory: {e}")
+
     def _toggle_recording(self):
-        """Toggles screen recording notification."""
-        self._recording = not self._recording
-        if self._recording:
-            self.record_btn.setStyleSheet("color: #ffffff; background-color: #f43f5e;")
-            self.status_bar.showMessage("⏺ Screen Recording Started", 3000)
+        """Toggles screen and audio MP4 recording into Videos/MirrorDroid/."""
+        if not self._recording:
+            try:
+                from client.recorder import ScreenRecorder, PYAV_AVAILABLE
+                if not PYAV_AVAILABLE:
+                    QMessageBox.warning(self, "Perekaman Tidak Tersedia", "Library PyAV (av) diperlukan untuk merekam layar.")
+                    return
+
+                w = getattr(self.handshake, 'width', 1080)
+                h = getattr(self.handshake, 'height', 1920)
+                fps = getattr(self.handshake, 'max_fps', 60) or 60
+                has_audio = bool(self.audio_thread and self.audio_reader)
+                sample_rate = getattr(self.audio_handshake, 'sample_rate', 48000) if has_audio else 48000
+                channels = getattr(self.audio_handshake, 'channels', 2) if has_audio else 2
+
+                self._recorder = ScreenRecorder(
+                    width=w,
+                    height=h,
+                    fps=fps,
+                    sample_rate=sample_rate,
+                    channels=channels,
+                    include_audio=has_audio
+                )
+                self._recorder.start()
+                self._recording = True
+                self.record_btn.setStyleSheet("color: #ffffff; background-color: #f43f5e; border-radius: 6px; font-weight: bold;")
+                self.record_btn.setToolTip("Berhenti Rekam Layar (Sedang Merekam)")
+                rel_name = os.path.basename(self._recorder.filepath)
+                self.status_bar.showMessage(f"⏺ Merekam: Videos/MirrorDroid/{rel_name}", 5000)
+                logger.info(f"Screen recording started -> {self._recorder.filepath}")
+            except Exception as e:
+                logger.error(f"Failed to start screen recorder: {e}", exc_info=True)
+                self.status_bar.showMessage(f"Gagal merekam: {e}", 5000)
+                self._recording = False
+                self._recorder = None
         else:
+            self._recording = False
             self.record_btn.setStyleSheet("")
-            self.status_bar.showMessage("⏹ Screen Recording Saved", 3000)
+            self.record_btn.setToolTip("Mulai / Berhenti Rekam Layar (Disimpan di Videos/MirrorDroid, Klik Kanan untuk Buka Folder)")
+            if self._recorder:
+                try:
+                    out_path = self._recorder.stop()
+                    rel_name = os.path.basename(out_path)
+                    self.status_bar.showMessage(f"⏹ Tersimpan: Videos/MirrorDroid/{rel_name}", 8000)
+                    logger.info(f"Screen recording saved -> {out_path}")
+                except Exception as e:
+                    logger.error(f"Failed to finalize screen recording: {e}", exc_info=True)
+                    self.status_bar.showMessage(f"Gagal menyimpan rekaman: {e}", 5000)
+                finally:
+                    self._recorder = None
 
     def _install_apk(self):
         """Opens file dialog to select and install an APK via ADB."""
@@ -1615,6 +1673,12 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         self.video_thread._frame_pending = False
         if latest_frame is not None:
             self.video_widget.update_frame(latest_frame)
+            if getattr(self, '_recording', False) and getattr(self, '_recorder', None):
+                self._recorder.write_video_frame(latest_frame)
+
+    def _on_audio_pcm_chunk(self, pcm_bytes: bytes):
+        if getattr(self, '_recording', False) and getattr(self, '_recorder', None):
+            self._recorder.write_audio_pcm(pcm_bytes)
 
     def _init_audio_pipeline(self):
         if not self.audio_reader or not self.audio_handshake:
@@ -1652,6 +1716,7 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
             )
             self.audio_thread.audio_error.connect(self._on_audio_thread_error)
             self.audio_thread.stream_started.connect(self._on_audio_stream_started)
+            self.audio_thread.pcm_ready.connect(self._on_audio_pcm_chunk)
             self.audio_thread.start()
             self._audio_expected = True
             if hasattr(self, 'mute_btn'):
@@ -1925,6 +1990,7 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
             )
             self.audio_thread.audio_error.connect(self._on_audio_thread_error)
             self.audio_thread.stream_started.connect(self._on_audio_stream_started)
+            self.audio_thread.pcm_ready.connect(self._on_audio_pcm_chunk)
             self.audio_thread.start()
             self._audio_expected = True
             if hasattr(self, 'mute_btn'):
@@ -2635,6 +2701,13 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         self._closing = True
         logger.info("MainWindow closing, shutting down pipelines...")
         self.telemetry_timer.stop()
+
+        if getattr(self, '_recording', False) and getattr(self, '_recorder', None):
+            try:
+                self._recorder.stop()
+                self._recorder = None
+            except Exception:
+                pass
 
         if hasattr(self, 'settings_manager'):
             try:

@@ -90,7 +90,7 @@ def test_wasd_initial_press_emits_down_and_drag_progression(video_widget):
 def test_wasd_timer_tick_streams_continuous_drag_events(video_widget):
     """
     While holding WASD, the timer pulses continuous ACTION_MOVE events
-    with keep-alive micro-dither so Android and game engines never timeout into a tap.
+    with rock-solid coordinates (zero jitter/dithering) so characters move smoothly without shaking.
     """
     cm = video_widget.control_manager
     press_w = QKeyEvent(QKeyEvent.Type.KeyPress, Qt.Key.Key_W, Qt.KeyboardModifier.NoModifier)
@@ -105,6 +105,10 @@ def test_wasd_timer_tick_streams_continuous_drag_events(video_widget):
     assert len(cm.events) == 5
     for evt in cm.events:
         assert evt["action"] == 2  # Continuous ACTION_MOVE drag
+
+    # Once settled, coordinates must be completely stable without shaking/alternating
+    assert cm.events[-1]["x"] == cm.events[-2]["x"]
+    assert cm.events[-1]["y"] == cm.events[-2]["y"]
 
     # Verify visual stick deflection is active (pointing up)
     assert video_widget._current_stick_vec[1] < 0.0
