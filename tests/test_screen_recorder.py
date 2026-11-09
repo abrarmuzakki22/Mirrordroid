@@ -35,3 +35,4 @@ def test_screen_recorder_lifecycle():
         assert os.path.getsize(out_file) > 1000
         assert recorder.frames_recorded == 15
         assert recorder.duration > 0.0
+

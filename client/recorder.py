@@ -287,3 +287,4 @@ class ScreenRecorder:
                     container.close()
                 except Exception:
                     pass
+
