@@ -33,6 +33,8 @@ def test_start_server_skips_healthy_daemon(monkeypatch):
 def test_start_server_force_restarts_wedged_daemon(monkeypatch):
     adb = AdbManager(adb_path="adb")
     monkeypatch.setattr(adb, "_daemon_healthy", lambda timeout=4: False)
+    monkeypatch.setattr(AdbManager, "_daemon_port_open", staticmethod(lambda timeout=0.3: True))
+    monkeypatch.setattr(AdbManager, "_wait_port_free", staticmethod(lambda timeout=3.0: True))
 
     killed = []
     monkeypatch.setattr(adb, "_force_kill_adb_server", lambda: killed.append("kill"))

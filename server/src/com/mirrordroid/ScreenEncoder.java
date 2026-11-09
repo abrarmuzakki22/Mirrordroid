@@ -78,8 +78,9 @@ public class ScreenEncoder {
         int currentWidth = width;
         int currentHeight = height;
         int consecutiveRestarts = 0;
-        int lastSrcW = width;
-        int lastSrcH = height;
+        android.graphics.Point initialDims = device.getLogicalDimensions();
+        int lastSrcW = (initialDims != null && initialDims.x > 0) ? initialDims.x : width;
+        int lastSrcH = (initialDims != null && initialDims.y > 0) ? initialDims.y : height;
 
         // Outer retry loop: persistently restarts the encoder on transient failures or app transitions
         while (running) {
@@ -447,21 +448,25 @@ public class ScreenEncoder {
     private VirtualDisplay createVirtualDisplay(Surface surface, int width, int height)
             throws Exception {
 
-        // 1. First choice: SurfaceControl (mirrors SurfaceFlinger directly).
+        // 1. Android 14+ / 15 / 16+: VirtualDisplayConfig via DisplayManagerGlobal / IDisplayManager
+        // This is the official, stable path on Android 14, 15, and 16+ (SurfaceControl.createDisplay was removed in API 35+)
+        if (Build.VERSION.SDK_INT >= 34) {
+            try {
+                VirtualDisplay vd = createVirtualDisplayApi34(surface, width, height);
+                if (vd != null) {
+                    return vd;
+                }
+            } catch (Throwable t) {
+                System.out.println("[MirrorDroid] Api34 VirtualDisplay notice: " + t.getMessage());
+            }
+        }
+
+        // 2. SurfaceControl mirror display (for Android 5-13, and Android 14 fallback)
         try {
             VirtualDisplay vd = createVirtualDisplayFallback(surface, width, height, 0);
             return vd;
         } catch (Throwable t) {
             System.out.println("[MirrorDroid] SurfaceControl display creation notice: " + t.getMessage());
-        }
-
-        // 2. Android 14+ VirtualDisplayConfig fallback
-        if (Build.VERSION.SDK_INT >= 34) {
-            try {
-                return createVirtualDisplayApi34(surface, width, height);
-            } catch (Throwable t) {
-                System.out.println("[MirrorDroid] Api34 VirtualDisplay notice: " + t.getMessage());
-            }
         }
 
         // 3. DisplayManagerGlobal reflection fallback
@@ -580,7 +585,7 @@ public class ScreenEncoder {
             Object result = createMethod.invoke(dmg,
                     callback,           // callback
                     null,               // projection (null = use shell permissions)
-                    "com.mirrordroid",  // package name
+                    "com.android.shell", // package name: must match shell UID (2000) on Android 14+
                     "mirrordroid",      // display name
                     width,              // width
                     height,             // height
@@ -617,13 +622,31 @@ public class ScreenEncoder {
         destroyFallbackDisplay();
 
         // Create a new display via SurfaceControl.createDisplay(name, secure)
-        // scrcpy uses secure=false to avoid SurfaceFlinger security exceptions on modern Android
-        java.lang.reflect.Method createDisplay = scClass.getMethod(
-                "createDisplay", String.class, boolean.class);
-        IBinder displayToken = (IBinder) createDisplay.invoke(null, "mirrordroid", false);
+        // On Android 15/16+, SurfaceControl.createDisplay is removed; fallback to DisplayControl.createVirtualDisplay
+        IBinder displayToken = null;
+        try {
+            java.lang.reflect.Method createDisplay = scClass.getMethod(
+                    "createDisplay", String.class, boolean.class);
+            displayToken = (IBinder) createDisplay.invoke(null, "mirrordroid", false);
+        } catch (NoSuchMethodException nsme) {
+            try {
+                Class<?> dcClass = Class.forName("com.android.server.display.DisplayControl");
+                try {
+                    java.lang.reflect.Method m = dcClass.getMethod(
+                            "createVirtualDisplay", String.class, boolean.class, String.class, float.class);
+                    displayToken = (IBinder) m.invoke(null, "mirrordroid", false, "mirrordroid", 60.0f);
+                } catch (NoSuchMethodException e2) {
+                    java.lang.reflect.Method m = dcClass.getMethod(
+                            "createVirtualDisplay", String.class, boolean.class);
+                    displayToken = (IBinder) m.invoke(null, "mirrordroid", false);
+                }
+            } catch (Throwable t2) {
+                throw nsme;
+            }
+        }
 
         if (displayToken == null) {
-            throw new RuntimeException("SurfaceControl.createDisplay returned null");
+            throw new RuntimeException("Could not create display token via SurfaceControl or DisplayControl");
         }
         this.fallbackDisplayToken = displayToken;
 

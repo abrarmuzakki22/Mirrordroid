@@ -32,12 +32,12 @@ class TestSettingsPersistence(unittest.TestCase):
 
     def test_default_settings(self):
         s = self.manager.current
-        self.assertEqual(s.bit_rate, 4_000_000)
+        self.assertEqual(s.bit_rate, 8_000_000)
         self.assertEqual(s.max_fps, 60)
         self.assertEqual(s.max_size, 0)
         self.assertFalse(s.stay_awake)
         self.assertFalse(s.turn_screen_off)
-        self.assertFalse(s.audio_enabled)
+        self.assertTrue(s.audio_enabled)
         self.assertTrue(s.audio_dup)
         self.assertEqual(s.audio_codec, 1)
         self.assertEqual(s.audio_bit_rate, 128_000)
@@ -154,17 +154,16 @@ class TestHelpDialog(unittest.TestCase):
     def test_help_dialog_content(self):
         dlg = HelpDialog()
         self.assertIsNotNone(dlg)
-        self.assertGreater(len(SHORTCUTS_DATA), 10)
+        self.assertGreaterEqual(len(SHORTCUTS_DATA), 10)
 
         # Verify key shortcuts exist in data
         keys = [item[1] for item in SHORTCUTS_DATA]
-        self.assertTrue(any("Ctrl + H" in k for k in keys))
-        self.assertTrue(any("Ctrl + B" in k or "Esc" in k for k in keys))
-        self.assertTrue(any("Ctrl + S" in k for k in keys))
-        self.assertTrue(any("Ctrl + R" in k for k in keys))
         self.assertTrue(any("F11" in k for k in keys))
-        self.assertTrue(any("Ctrl + ," in k for k in keys))
+        self.assertTrue(any("F12" in k for k in keys))
+        self.assertTrue(any("F9" in k for k in keys))
+        self.assertTrue(any("F8" in k for k in keys))
         self.assertTrue(any("F1" in k for k in keys))
+        self.assertTrue(any("Esc" in k for k in keys))
 
 
 class TestPackagingSanity(unittest.TestCase):

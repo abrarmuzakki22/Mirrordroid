@@ -25,10 +25,9 @@ PTS_MASK = (1 << 62) - 1
 STALL_TIMEOUT = 15.0
 RECV_TIMEOUT = 1.0
 
-# Generous 512 KiB TCP receive buffer to absorb high-bitrate I-frame bursts (up to 200 KiB)
-# without triggering TCP ZeroWindow backpressure and stalling the Android MediaCodec encoder.
-# FramePipeline(maxsize=1) guarantees newest-frame-wins with zero latency.
-RECV_BUFFER_BYTES = 512 * 1024
+# Compact 64 KiB TCP receive buffer to eliminate stale packet latency in OS kernel pipe.
+# Combined with TCP_NODELAY, this keeps queued video delay under ~15ms and keeps A/V in tight sync.
+RECV_BUFFER_BYTES = 64 * 1024
 
 CODEC_H264 = 1
 CODEC_H265 = 2

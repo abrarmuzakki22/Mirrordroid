@@ -236,11 +236,12 @@ class SettingsDialog(QDialog if PYSIDE_AVAILABLE else object):
         audio_layout.addRow("", self.audio_enable_cb)
 
         self.audio_source_combo = QComboBox()
-        self.audio_source_combo.addItem("Auto (Internal Audio + Mic Fallback)", 0)
-        self.audio_source_combo.addItem("Microphone (Voice & External Sound)", 1)
+        self.audio_source_combo.addItem("Internal Audio Saja (Video, Musik, Game - Tanpa Mic)", 0)
+        self.audio_source_combo.addItem("Microphone HP (Suara Luar / Suara Anda)", 1)
         audio_layout.addRow("Audio Source:", self.audio_source_combo)
 
-        self.audio_dup_cb = QCheckBox("Duplicate Audio (Keep playing on phone speaker)")
+        self.audio_dup_cb = QCheckBox("Duplikasi ke Speaker HP (Bila mati: HP Mute, Suara Hanya di Laptop)")
+        self.audio_dup_cb.setToolTip("Bila tidak dicentang (direkomendasikan), suara internal diputar di laptop dan speaker HP dibisukan (HP Mute). Duplikasi speaker HP hanya didukung di Android 13+.")
         audio_layout.addRow("", self.audio_dup_cb)
 
         self.audio_codec_combo = QComboBox()

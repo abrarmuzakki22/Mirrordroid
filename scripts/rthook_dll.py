@@ -18,7 +18,7 @@ if sys.platform == "win32":
     for base in search_dirs:
         if not os.path.isdir(base):
             continue
-        for sub in ["av.libs", "numpy.libs", "shiboken6", ""]:
+        for sub in ["av.libs", "numpy.libs", "shiboken6", "PySide6", ""]:
             d = os.path.join(base, sub) if sub else base
             if os.path.isdir(d):
                 try:

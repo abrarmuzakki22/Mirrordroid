@@ -31,38 +31,54 @@ public class DualServer {
 
     public DualServer(String socketName, int tcpPort, boolean recurring) throws IOException {
         this.recurring = recurring;
-        this.queue = new ArrayBlockingQueue<>(recurring ? 8 : 1);
-        // 1. Try to create LocalServerSocket with retries if address is busy from recent disconnect
+        this.queue = new ArrayBlockingQueue<>(8);
+
         LocalServerSocket ls = null;
-        for (int retry = 0; retry < 3; retry++) {
-            try {
-                ls = new LocalServerSocket(socketName);
-                break;
-            } catch (IOException e) {
-                if (retry < 2 && e.getMessage() != null && e.getMessage().contains("Address already in use")) {
-                    System.out.println("[MirrorDroid] Local socket " + socketName + " busy, waiting for old server to release...");
-                    try { Thread.sleep(400); } catch (InterruptedException ignored) {}
-                } else {
-                    System.out.println("[MirrorDroid] Local socket " + socketName + " note: " + e.getMessage());
+        ServerSocket ts = null;
+
+        // Try to bind listeners with retries in case old server process is still releasing sockets
+        for (int retry = 0; retry < 10; retry++) {
+            if (ls == null) {
+                try {
+                    ls = new LocalServerSocket(socketName);
+                } catch (IOException e) {
+                    if (retry < 9 && e.getMessage() != null && e.getMessage().contains("Address already in use")) {
+                        // socket still occupied by dying process, will retry
+                    } else if (retry == 9) {
+                        System.out.println("[MirrorDroid] Local socket " + socketName + " note: " + e.getMessage());
+                    }
                 }
             }
+
+            if (ts == null && tcpPort > 0) {
+                try {
+                    ts = new ServerSocket();
+                    ts.setReuseAddress(true);
+                    ts.bind(new java.net.InetSocketAddress(tcpPort));
+                } catch (Throwable t) {
+                    ts = null;
+                }
+            }
+
+            if (ls != null && (ts != null || tcpPort <= 0)) {
+                break; // Both listeners ready!
+            }
+
+            if (retry >= 3 && (ls != null || ts != null)) {
+                break; // At least one is ready after waiting
+            }
+
+            try { Thread.sleep(400); } catch (InterruptedException ignored) {}
         }
+
         this.localServer = ls;
+        this.tcpServer = ts;
+
         if (this.localServer != null) {
             System.out.println("[MirrorDroid] Local abstract socket listening: " + socketName);
         }
-
-        // 2. Open direct TCP ServerSocket with SO_REUSEADDR set BEFORE bind
-        if (tcpPort > 0) {
-            try {
-                this.tcpServer = new ServerSocket();
-                this.tcpServer.setReuseAddress(true);
-                this.tcpServer.bind(new java.net.InetSocketAddress(tcpPort));
-                System.out.println("[MirrorDroid] Direct LAN TCP socket listening on port: " + tcpPort);
-            } catch (Throwable t) {
-                System.out.println("[MirrorDroid] Notice: Direct TCP port " + tcpPort + " unavailable (" + t.getMessage() + ")");
-                this.tcpServer = null;
-            }
+        if (this.tcpServer != null) {
+            System.out.println("[MirrorDroid] Direct LAN TCP socket listening on port: " + tcpPort);
         }
 
         if (this.localServer == null && this.tcpServer == null) {
@@ -88,15 +104,10 @@ public class DualServer {
             if (localServer == null) break;
             try {
                 LocalSocket sock = localServer.accept();
-                if (recurring) {
-                    queue.offer(new LocalSocketConnection(sock));
-                } else if (accepted.compareAndSet(false, true)) {
-                    System.out.println("[MirrorDroid] Client connected via LocalSocket (ADB forward).");
-                    queue.offer(new LocalSocketConnection(sock));
-                    closeUnusedTcp();
+                System.out.println("[MirrorDroid] Client connected via LocalSocket (ADB forward).");
+                queue.offer(new LocalSocketConnection(sock));
+                if (!recurring) {
                     break;
-                } else {
-                    try { sock.close(); } catch (Exception ignored) {}
                 }
             } catch (Exception ignored) {
                 break;
@@ -109,25 +120,15 @@ public class DualServer {
             if (tcpServer == null) break;
             try {
                 Socket sock = tcpServer.accept();
-                if (recurring) {
-                    try {
-                        sock.setTcpNoDelay(true);
-                        sock.setSendBufferSize(512 * 1024);
-                        sock.setReceiveBufferSize(512 * 1024);
-                    } catch (Exception ignored) {}
-                    queue.offer(new TcpSocketConnection(sock));
-                } else if (accepted.compareAndSet(false, true)) {
-                    System.out.println("[MirrorDroid] Client connected via Direct LAN TCP (Zero-Lag Mode)!");
-                    try {
-                        sock.setTcpNoDelay(true);
-                        sock.setSendBufferSize(512 * 1024);
-                        sock.setReceiveBufferSize(512 * 1024);
-                    } catch (Exception ignored) {}
-                    queue.offer(new TcpSocketConnection(sock));
-                    closeUnusedLocal();
+                System.out.println("[MirrorDroid] Client connected via Direct LAN TCP (Zero-Lag Mode)!");
+                try {
+                    sock.setTcpNoDelay(true);
+                    sock.setSendBufferSize(64 * 1024);
+                    sock.setReceiveBufferSize(64 * 1024);
+                } catch (Exception ignored) {}
+                queue.offer(new TcpSocketConnection(sock));
+                if (!recurring) {
                     break;
-                } else {
-                    try { sock.close(); } catch (Exception ignored) {}
                 }
             } catch (Exception ignored) {
                 break;

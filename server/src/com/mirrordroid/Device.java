@@ -134,32 +134,58 @@ public class Device {
     }
 
     private void initInputManager() {
+        injectMode = 0; // INJECT_INPUT_EVENT_MODE_ASYNC
+
+        // 1. Try InputManagerGlobal (Android 14, 15, 16+)
+        try {
+            Class<?> imgClass = Class.forName("android.hardware.input.InputManagerGlobal");
+            Method getInstanceMethod = imgClass.getMethod("getInstance");
+            Object instance = getInstanceMethod.invoke(null);
+            if (instance != null) {
+                Method method = imgClass.getMethod("injectInputEvent", android.view.InputEvent.class, int.class);
+                this.inputManager = instance;
+                this.injectInputEventMethod = method;
+                System.out.println("[MirrorDroid] InputManagerGlobal initialized (Android 14+).");
+                return;
+            }
+        } catch (Throwable ignored) {}
+
+        // 2. Try classic InputManager (Android 5-13)
         try {
             Class<?> inputManagerClass = Class.forName("android.hardware.input.InputManager");
-            try {
-                Method getInstanceMethod = inputManagerClass.getMethod("getInstance");
-                inputManager = getInstanceMethod.invoke(null);
-                injectInputEventMethod = inputManagerClass.getMethod(
-                        "injectInputEvent",
-                        android.view.InputEvent.class,
-                        int.class);
-            } catch (Throwable t) {
-                // Fallback for Android 14+ / Android 15: InputManagerGlobal
-                Class<?> imgClass = Class.forName("android.hardware.input.InputManagerGlobal");
-                Method getInstanceMethod = imgClass.getMethod("getInstance");
-                inputManager = getInstanceMethod.invoke(null);
-                injectInputEventMethod = imgClass.getMethod(
-                        "injectInputEvent",
-                        android.view.InputEvent.class,
-                        int.class);
+            Method getInstanceMethod = inputManagerClass.getMethod("getInstance");
+            Object instance = getInstanceMethod.invoke(null);
+            if (instance != null) {
+                Method method = inputManagerClass.getMethod("injectInputEvent", android.view.InputEvent.class, int.class);
+                this.inputManager = instance;
+                this.injectInputEventMethod = method;
+                System.out.println("[MirrorDroid] InputManager initialized (Android 5-13).");
+                return;
             }
-            injectMode = 0; // INJECT_INPUT_EVENT_MODE_ASYNC
+        } catch (Throwable ignored) {}
 
-            System.out.println("[MirrorDroid] InputManager initialized.");
-        } catch (Exception e) {
-            System.err.println("[MirrorDroid] Failed to init InputManager: " + e);
-            inputManager = null;
+        // 3. Fallback to ServiceManager "input" -> IInputManager (All Android versions)
+        try {
+            Class<?> smClass = Class.forName("android.os.ServiceManager");
+            IBinder binder = (IBinder) smClass.getMethod("getService", String.class).invoke(null, "input");
+            if (binder != null) {
+                Class<?> stubClass = Class.forName("android.hardware.input.IInputManager$Stub");
+                Object iim = stubClass.getMethod("asInterface", IBinder.class).invoke(null, binder);
+                if (iim != null) {
+                    Method method = iim.getClass().getMethod("injectInputEvent", android.view.InputEvent.class, int.class);
+                    this.inputManager = iim;
+                    this.injectInputEventMethod = method;
+                    System.out.println("[MirrorDroid] IInputManager initialized via ServiceManager.");
+                    return;
+                }
+            }
+        } catch (Throwable t) {
+            System.err.println("[MirrorDroid] ServiceManager input fallback failed: " + t);
         }
+
+        System.err.println("[MirrorDroid] Failed to initialize any InputManager!");
+        this.inputManager = null;
+        this.injectInputEventMethod = null;
     }
 
     /**
@@ -285,7 +311,7 @@ public class Device {
         try {
             return (Boolean) injectInputEventMethod.invoke(
                     inputManager, event, injectMode);
-        } catch (IllegalAccessException | InvocationTargetException e) {
+        } catch (Throwable e) {
             System.err.println("[MirrorDroid] Input injection failed: " + e);
             return false;
         }
@@ -296,6 +322,20 @@ public class Device {
      */
     public IBinder getDisplayToken() {
         try {
+            // 0. Android 14+ / 15 / 16+: com.android.server.display.DisplayControl
+            if (Build.VERSION.SDK_INT >= 34) {
+                try {
+                    Class<?> dcClass = Class.forName("com.android.server.display.DisplayControl");
+                    Method getIds = dcClass.getMethod("getPhysicalDisplayIds");
+                    long[] ids = (long[]) getIds.invoke(null);
+                    if (ids != null && ids.length > 0) {
+                        Method getToken = dcClass.getMethod("getPhysicalDisplayToken", long.class);
+                        IBinder token = (IBinder) getToken.invoke(null, ids[0]);
+                        if (token != null) return token;
+                    }
+                } catch (Throwable ignored) {}
+            }
+
             Class<?> surfaceControlClass = Class.forName("android.view.SurfaceControl");
             // 1. Android 14+ getInternalDisplayToken
             try {

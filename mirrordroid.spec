@@ -6,6 +6,11 @@
 import glob
 import os
 import sys
+
+os.environ['OPENBLAS_NUM_THREADS'] = '1'
+os.environ['MKL_NUM_THREADS'] = '1'
+os.environ['OMP_NUM_THREADS'] = '1'
+
 from PyInstaller.utils.hooks import collect_submodules
 
 block_cipher = None
@@ -117,7 +122,7 @@ a = Analysis(
 # duplicate FFmpeg/BLAS DLL that PyInstaller tries to place at the bundle root.
 _unwanted_parts = [
     'qml', 'quick', 'webengine', 'sqldriver', 'designer', 'virtualkeyboard',
-    'qt63d', 'opengl32sw', 'qt6pdf', 'qt6network', 'qtnetwork',
+    'qt63d', 'opengl32sw', 'qt6pdf',
     'pyside6/plugins/tls', 'pyside6/plugins/networkinformation',
 ]
 filtered_binaries = [

@@ -65,22 +65,7 @@ public class AudioEncoder implements Runnable {
             // 2. Initialize AudioRecord
             recorder = createAudioRecord();
             if (recorder == null || recorder.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
-                System.err.println("[MirrorDroid] Audio capture unavailable on this device. Keeping audio socket alive in silent mode.");
-                ByteBuffer silentHeader = ByteBuffer.allocate(12);
-                while (running) {
-                    try {
-                        Thread.sleep(1000);
-                        silentHeader.clear();
-                        silentHeader.putLong(System.nanoTime() / 1000L);
-                        silentHeader.putInt(0);
-                        out.write(silentHeader.array());
-                        out.flush();
-                    } catch (IOException e) {
-                        break;
-                    } catch (InterruptedException ignored) {
-                        break;
-                    }
-                }
+                System.err.println("[MirrorDroid] Audio capture unavailable on this device.");
                 return;
             }
 
@@ -179,6 +164,15 @@ public class AudioEncoder implements Runnable {
         public String getSystemServiceName(Class<?> serviceClass) {
             if (android.media.AudioManager.class.equals(serviceClass)) {
                 return AUDIO_SERVICE;
+            }
+            return null;
+        }
+
+        public android.content.AttributionSource getAttributionSource() {
+            if (Build.VERSION.SDK_INT >= 31) {
+                return new android.content.AttributionSource.Builder(android.os.Process.myUid())
+                        .setPackageName("com.android.shell")
+                        .build();
             }
             return null;
         }
@@ -528,6 +522,13 @@ public class AudioEncoder implements Runnable {
                     .setAudioFormat(format)
                     .setBufferSizeInBytes(bufferSize);
 
+            if (sSystemContext != null) {
+                try {
+                    Method setContextMethod = AudioRecord.Builder.class.getMethod("setContext", android.content.Context.class);
+                    setContextMethod.invoke(recordBuilder, sSystemContext);
+                } catch (Throwable ignored) {}
+            }
+
             Method setConfig = AudioRecord.Builder.class.getMethod("setAudioPlaybackCaptureConfig",
                     Class.forName("android.media.AudioPlaybackCaptureConfiguration"));
             setConfig.invoke(recordBuilder, captureConfig);
@@ -559,53 +560,46 @@ public class AudioEncoder implements Runnable {
             int minBufSize = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT);
             int bufferSize = Math.max(minBufSize * 2, 8192);
 
-            // Explicit microphone capture requested by user
+            // User explicitly requested microphone capture
             if (audioSource == 1) {
+                System.out.println("[MirrorDroid] Microphone audio requested by user.");
                 AudioRecord record = tryAudioRecord(android.media.MediaRecorder.AudioSource.MIC, bufferSize, "MIC (Requested)");
                 if (record != null) return record;
+                return tryAudioRecord(android.media.MediaRecorder.AudioSource.DEFAULT, bufferSize, "DEFAULT (Mic Requested)");
             }
 
-            // 1. AudioPolicy with duplication if requested (Android 13+ only, fails on 11/12)
-            if (audioDup && Build.VERSION.SDK_INT >= 33) {
-                AudioRecord record = createAudioPolicyRecord(true);
+            // --- Internal Audio Capture Only (audioSource == 0) ---
+            // Under NO circumstance should internal audio capture ever open the physical microphone!
+
+            // 1. Android 13+ (API >= 33): AudioPolicy supports digital loopback and duplication
+            if (Build.VERSION.SDK_INT >= 33) {
+                AudioRecord record = createAudioPolicyRecord(audioDup);
                 if (record != null && record.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) {
+                    System.out.println("[MirrorDroid] AudioPolicy record active (duplicateOnDevice=" + audioDup + ")");
                     return record;
                 }
-                System.out.println("[MirrorDroid] AudioPolicy duplication unavailable; trying REMOTE_SUBMIX.");
+                System.out.println("[MirrorDroid] AudioPolicy unavailable; trying fallback internal capture.");
+            } else if (audioDup) {
+                System.out.println("[MirrorDroid] Android < 13: Framework cannot duplicate internal audio to speaker; capturing via REMOTE_SUBMIX (phone speaker muted).");
             }
 
-            // 2. REMOTE_SUBMIX: captures full system playback using shell permissions
+            // 2. REMOTE_SUBMIX: Standard internal system audio capture (scrcpy mechanism)
+            // AudioFlinger automatically routes media/video/game audio to the submix and mutes phone speakers,
+            // providing clean internal sound exclusively to the laptop without any microphone leak.
+            System.out.println("[MirrorDroid] Capturing internal media audio via REMOTE_SUBMIX (Device speakers muted, Laptop only)...");
             AudioRecord submixRecord = tryAudioRecord(android.media.MediaRecorder.AudioSource.REMOTE_SUBMIX, bufferSize, "REMOTE_SUBMIX (System Playback)");
             if (submixRecord != null) {
                 return submixRecord;
             }
 
-            // 3. AudioPlaybackCapture
+            // 3. Fallback: AudioPlaybackCapture (API 29+)
+            System.out.println("[MirrorDroid] Attempting AudioPlaybackCapture fallback...");
             AudioRecord playbackRecord = createPlaybackCaptureRecord();
             if (playbackRecord != null && playbackRecord.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) {
                 return playbackRecord;
             }
 
-            // 4. Try AudioPolicy without duplication if not already attempted (Android 13+)
-            if (!audioDup && Build.VERSION.SDK_INT >= 33) {
-                AudioRecord record = createAudioPolicyRecord(false);
-                if (record != null && record.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) {
-                    return record;
-                }
-            }
-
-            // 5. Fallback: MIC (hardware microphone)
-            AudioRecord micRecord = tryAudioRecord(android.media.MediaRecorder.AudioSource.MIC, bufferSize, "MIC (Fallback)");
-            if (micRecord != null) {
-                return micRecord;
-            }
-
-            // 6. Fallback: DEFAULT
-            AudioRecord defRecord = tryAudioRecord(android.media.MediaRecorder.AudioSource.DEFAULT, bufferSize, "DEFAULT (Fallback)");
-            if (defRecord != null) {
-                return defRecord;
-            }
-
+            System.err.println("[MirrorDroid] Internal audio capture failed: neither REMOTE_SUBMIX nor AudioPlaybackCapture could be initialized.");
             return null;
         } finally {
             if (isAndroid11) {
@@ -617,16 +611,44 @@ public class AudioEncoder implements Runnable {
     private AudioRecord tryAudioRecord(int source, int bufferSize, String name) {
         try {
             AudioRecord record = null;
-            try {
-                record = new AudioRecord(
-                        source,
-                        SAMPLE_RATE,
-                        CHANNEL_CONFIG,
-                        AUDIO_FORMAT,
-                        bufferSize
-                );
-            } catch (Throwable t) {
-                System.err.println("[MirrorDroid] " + name + " constructor error: " + t.getMessage());
+
+            // On Android 12+ (API 31+), always prioritize AudioRecord.Builder with setContext
+            // so AttributionSource is correctly tagged with uid 2000 and packageName "com.android.shell"
+            if (Build.VERSION.SDK_INT >= 31) {
+                try {
+                    AudioFormat format = new AudioFormat.Builder()
+                            .setEncoding(AUDIO_FORMAT)
+                            .setSampleRate(SAMPLE_RATE)
+                            .setChannelMask(CHANNEL_CONFIG)
+                            .build();
+                    AudioRecord.Builder builder = new AudioRecord.Builder()
+                            .setAudioSource(source)
+                            .setAudioFormat(format)
+                            .setBufferSizeInBytes(bufferSize);
+                    if (sSystemContext != null) {
+                        try {
+                            Method setContextMethod = AudioRecord.Builder.class.getMethod("setContext", android.content.Context.class);
+                            setContextMethod.invoke(builder, sSystemContext);
+                        } catch (Throwable ignored) {}
+                    }
+                    record = builder.build();
+                } catch (Throwable t) {
+                    System.err.println("[MirrorDroid] " + name + " builder error: " + t.getMessage());
+                }
+            }
+
+            if (record == null || record.getState() != AudioRecord.STATE_INITIALIZED) {
+                try {
+                    record = new AudioRecord(
+                            source,
+                            SAMPLE_RATE,
+                            CHANNEL_CONFIG,
+                            AUDIO_FORMAT,
+                            bufferSize
+                    );
+                } catch (Throwable t) {
+                    System.err.println("[MirrorDroid] " + name + " constructor error: " + t.getMessage());
+                }
             }
 
             if (record == null || record.getState() != AudioRecord.STATE_INITIALIZED) {
@@ -643,9 +665,15 @@ public class AudioEncoder implements Runnable {
                             .setAudioSource(source)
                             .setAudioFormat(format)
                             .setBufferSizeInBytes(bufferSize);
+                    if (sSystemContext != null) {
+                        try {
+                            Method setContextMethod = AudioRecord.Builder.class.getMethod("setContext", android.content.Context.class);
+                            setContextMethod.invoke(builder, sSystemContext);
+                        } catch (Throwable ignored) {}
+                    }
                     record = builder.build();
                 } catch (Throwable t) {
-                    System.err.println("[MirrorDroid] " + name + " builder error: " + t.getMessage());
+                    System.err.println("[MirrorDroid] " + name + " fallback builder error: " + t.getMessage());
                 }
             }
 

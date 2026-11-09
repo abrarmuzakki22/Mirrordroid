@@ -27,7 +27,7 @@ if sys.platform == "win32":
     for base in search_dirs:
         if not os.path.isdir(base):
             continue
-        for sub in ["av.libs", "numpy.libs", "shiboken6", ""]:
+        for sub in ["av.libs", "numpy.libs", "shiboken6", "PySide6", ""]:
             d = os.path.join(base, sub) if sub else base
             if os.path.isdir(d):
                 try:
@@ -43,11 +43,14 @@ from client.stream import VideoStreamReader
 from client.ui import DevicePicker, MainWindow
 from client.usb_repair import repair_adb_usb
 
+PYSIDE_IMPORT_ERROR = None
 try:
     from PySide6.QtWidgets import QApplication, QMessageBox
     from PySide6.QtGui import QIcon
     PYSIDE_AVAILABLE = True
-except ImportError:
+except Exception as e:
+    import traceback
+    PYSIDE_IMPORT_ERROR = traceback.format_exc()
     PYSIDE_AVAILABLE = False
 
 logger = logging.getLogger("mirrordroid.view")
@@ -179,7 +182,20 @@ def main():
     setup_file_logging()
 
     if not PYSIDE_AVAILABLE:
-        print("ERROR: PySide6 is not installed! Run: pip install PySide6")
+        err_msg = f"ERROR: PySide6 could not be loaded:\n{PYSIDE_IMPORT_ERROR}"
+        print(err_msg)
+        logger.error(err_msg)
+        if sys.platform == "win32":
+            try:
+                import ctypes
+                ctypes.windll.user32.MessageBoxW(
+                    0,
+                    f"MirrorDroid cannot start because PySide6 failed to load:\n\n{PYSIDE_IMPORT_ERROR}",
+                    "MirrorDroid Startup Error",
+                    0x10  # MB_ICONERROR
+                )
+            except Exception:
+                pass
         sys.exit(1)
 
     app = QApplication(sys.argv)
@@ -388,12 +404,16 @@ def main():
                 actual_audio_port = None
                 try:
                     actual_audio_port = adb.forward(serial, AUDIO_LOCAL_PORT, adb.SOCKET_NAME_AUDIO)
-                except Exception:
-                    pass
+                except Exception as fe:
+                    if is_wifi_device:
+                        logger.info(f"ADB audio forward skipped on Wi-Fi ({fe}), relying on Direct LAN port {AUDIO_LOCAL_PORT}")
+                        actual_audio_port = None
+                    else:
+                        logger.warning(f"ADB audio forward failed: {fe}")
 
                 print("[5/5] Launching server on Android device...")
                 adb.kill_server(serial)
-                time.sleep(0.5)
+                time.sleep(0.8)
                 server_process = adb.launch_server(
                     serial,
                     max_size=max_size,
@@ -405,7 +425,7 @@ def main():
                     audio_dup=audio_dup,
                     audio_source=settings_mgr.current.audio_source,
                 )
-                time.sleep(0.5)
+                time.sleep(0.6)
 
                 if server_process.poll() is not None:
                     try:
@@ -427,14 +447,20 @@ def main():
                 direct_lan_connected = False
 
                 if is_wifi_device and target_ip:
+                    direct_reader = None
                     try:
                         logger.info(f"Probing Direct LAN connection to {target_ip}:{VIDEO_LOCAL_PORT}...")
                         direct_reader = VideoStreamReader(host=target_ip, port=VIDEO_LOCAL_PORT)
-                        handshake = direct_reader.connect_and_read_handshake(timeout=3.0)
+                        handshake = direct_reader.connect_and_read_handshake(timeout=5.0)
                         reader = direct_reader
                         direct_lan_connected = True
                         logger.info("Direct LAN streaming active (ultra-low latency mode, bypassing ADB tunnel)!")
                     except Exception as e:
+                        if direct_reader:
+                            try:
+                                direct_reader.close()
+                            except Exception:
+                                pass
                         logger.info(f"Direct LAN probe failed ({e}), using ADB tunnel fallback")
 
                 if not direct_lan_connected:
@@ -490,14 +516,21 @@ def main():
                         audio_reader.close()
                     audio_reader = None
 
-            # 2. Fallback to ADB forwarded port
-            if audio_reader is None and actual_audio_port:
+            # 2. Fallback to ADB forwarded port (USB or Wi-Fi with confirmed ADB tunnel)
+            if audio_reader is None and (actual_audio_port or not is_wifi_device):
+                forward_port = actual_audio_port or AUDIO_LOCAL_PORT
                 try:
                     from client.audio import AudioStreamReader
-                    audio_reader = AudioStreamReader(host="127.0.0.1", port=actual_audio_port)
-                    audio_handshake = audio_reader.connect_and_read_handshake(timeout=8.0)
+                    logger.info(f"Connecting to audio stream over ADB tunnel: 127.0.0.1:{forward_port}...")
+                    audio_reader = AudioStreamReader(host="127.0.0.1", port=forward_port)
+                    audio_handshake = audio_reader.connect_and_read_handshake(timeout=5.0)
+                    logger.info("Connected to audio stream over ADB forward tunnel.")
                 except Exception as e:
-                    logger.warning(f"Could not connect audio stream: {e}")
+                    logger.warning(f"Could not connect audio stream over ADB tunnel: {e}")
+                    if audio_reader:
+                        audio_reader.close()
+                    audio_reader = None
+                    audio_handshake = None
 
         reconnect_state = {"attempt": 0}
 

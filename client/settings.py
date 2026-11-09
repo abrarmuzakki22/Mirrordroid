@@ -3,6 +3,7 @@
 
 import json
 import logging
+import os
 from dataclasses import asdict, dataclass
 from typing import Any, Dict, List, Optional
 
@@ -39,6 +40,9 @@ DEFAULT_KEYMAPS: Dict[str, Dict[str, Any]] = {
             {"id": "btn_q",     "key": "Q",     "name": "Q",     "x": 0.77, "y": 0.73, "radius": 22},
             {"id": "btn_e",     "key": "E",     "name": "E",     "x": 0.85, "y": 0.63, "radius": 22},
             {"id": "btn_f",     "key": "F",     "name": "F",     "x": 0.73, "y": 0.58, "radius": 20},
+            {"id": "btn_1",     "key": "1",     "name": "1",     "x": 0.35, "y": 0.88, "radius": 20},
+            {"id": "btn_2",     "key": "2",     "name": "2",     "x": 0.42, "y": 0.88, "radius": 20},
+            {"id": "btn_3",     "key": "3",     "name": "3",     "x": 0.49, "y": 0.88, "radius": 20},
         ]
     },
     "fps": {
@@ -89,12 +93,13 @@ class AppSettings:
     joystick_opacity: float = 0.65     # HUD opacity (0.1 to 1.0, default 65%)
     joystick_profile: str = "roblox"   # "roblox", "rpg", "fps", "moba", "custom"
     extra_keys_enabled: bool = True    # Action keys HUD and mapping (Space, Shift, Q, E, etc.)
+    button_radius_scale: float = 1.0   # Scale multiplier for action button radius
     custom_keymaps_json: str = ""      # JSON string mapping profile names to user button layouts
 
     # Audio settings
-    audio_enabled: bool = False        # Stream audio (disabled by default)
-    audio_source: int = 0              # 0 = Auto/Internal, 1 = Microphone
-    audio_dup: bool = True             # Play on PC and keep playing on device
+    audio_enabled: bool = True         # Stream audio (enabled by default)
+    audio_source: int = 0              # 0 = Internal Audio Saja (Tanpa Mic), 1 = Microphone HP
+    audio_dup: bool = False            # False = Hanya di Laptop (HP Mute), True = Duplikasi ke Speaker HP (Android 13+)
     audio_codec: int = 1               # 1 = Opus, 2 = PCM
     audio_bit_rate: int = 128_000      # 128 kbps
     audio_volume: float = 1.0          # 0.0 to 1.0
@@ -108,10 +113,20 @@ class AppSettings:
 
 
 class SettingsManager:
-    """Manages reading and writing application settings via QSettings."""
+    """Manages reading and writing application settings via QSettings with file-backed keymap persistence."""
 
     ORGANIZATION = "MirrorDroid"
     APPLICATION = "MirrorDroid"
+
+    @staticmethod
+    def get_keymaps_file_path() -> str:
+        """Returns the persistent JSON file path for custom keymaps."""
+        base_dir = os.path.join(os.getenv("APPDATA") or os.path.expanduser("~"), "MirrorDroid")
+        try:
+            os.makedirs(base_dir, exist_ok=True)
+        except Exception:
+            pass
+        return os.path.join(base_dir, "custom_keymaps.json")
 
     def __init__(self):
         self._settings = AppSettings()
@@ -150,11 +165,25 @@ class SettingsManager:
             self._settings.joystick_opacity = float(self._qsettings.value("game/joystick_opacity", 0.65))
             self._settings.joystick_profile = str(self._qsettings.value("game/joystick_profile", "roblox"))
             self._settings.extra_keys_enabled = self._to_bool(self._qsettings.value("game/extra_keys_enabled", True))
-            self._settings.custom_keymaps_json = str(self._qsettings.value("game/custom_keymaps_json", ""))
+            self._settings.button_radius_scale = float(self._qsettings.value("game/button_radius_scale", 1.0))
+            
+            raw_keymaps = str(self._qsettings.value("game/custom_keymaps_json", ""))
+            if not raw_keymaps or raw_keymaps == "{}":
+                # Fallback to persistent disk file
+                file_path = self.get_keymaps_file_path()
+                if os.path.exists(file_path):
+                    try:
+                        with open(file_path, "r", encoding="utf-8") as f:
+                            disk_content = f.read().strip()
+                            if disk_content:
+                                raw_keymaps = disk_content
+                    except Exception as fe:
+                        logger.warning(f"Error reading keymaps fallback from disk: {fe}")
+            self._settings.custom_keymaps_json = raw_keymaps
 
             self._settings.audio_enabled = self._to_bool(self._qsettings.value("audio/audio_enabled", True))
             self._settings.audio_source = int(self._qsettings.value("audio/audio_source", 0))
-            self._settings.audio_dup = self._to_bool(self._qsettings.value("audio/audio_dup", True))
+            self._settings.audio_dup = self._to_bool(self._qsettings.value("audio/audio_dup", False))
             self._settings.audio_codec = int(self._qsettings.value("audio/audio_codec", 1))
             self._settings.audio_bit_rate = int(self._qsettings.value("audio/audio_bit_rate", 128_000))
             self._settings.audio_volume = float(self._qsettings.value("audio/audio_volume", 1.0))
@@ -177,7 +206,7 @@ class SettingsManager:
         return self._settings
 
     def save(self, settings: Optional[AppSettings] = None):
-        """Saves current settings to QSettings."""
+        """Saves current settings to QSettings and syncs keymaps to disk."""
         if not self._qsettings:
             return
 
@@ -197,6 +226,7 @@ class SettingsManager:
             self._qsettings.setValue("game/joystick_opacity", self._settings.joystick_opacity)
             self._qsettings.setValue("game/joystick_profile", self._settings.joystick_profile)
             self._qsettings.setValue("game/extra_keys_enabled", self._settings.extra_keys_enabled)
+            self._qsettings.setValue("game/button_radius_scale", self._settings.button_radius_scale)
             self._qsettings.setValue("game/custom_keymaps_json", self._settings.custom_keymaps_json)
 
             self._qsettings.setValue("audio/audio_enabled", self._settings.audio_enabled)
@@ -216,12 +246,22 @@ class SettingsManager:
             self._qsettings.setValue("window/always_on_top", self._settings.always_on_top)
 
             self._qsettings.sync()
+
+            # Mirror keymaps to persistent JSON file on disk
+            if self._settings.custom_keymaps_json:
+                try:
+                    file_path = self.get_keymaps_file_path()
+                    with open(file_path, "w", encoding="utf-8") as f:
+                        f.write(self._settings.custom_keymaps_json)
+                except Exception as fe:
+                    logger.warning(f"Error persisting keymaps to disk file: {fe}")
+
             logger.info("Application settings saved.")
         except Exception as e:
             logger.error(f"Error saving settings: {e}")
 
     def get_keymap(self, profile_name: str) -> Dict[str, Any]:
-        """Returns keymap dict for given profile, with fallback to DEFAULT_KEYMAPS."""
+        """Returns keymap dict for given profile, with fallback to disk and DEFAULT_KEYMAPS."""
         if self._settings.custom_keymaps_json:
             try:
                 data = json.loads(self._settings.custom_keymaps_json)
@@ -229,10 +269,21 @@ class SettingsManager:
                     return data[profile_name]
             except Exception:
                 pass
+        # Check disk file
+        try:
+            file_path = self.get_keymaps_file_path()
+            if os.path.exists(file_path):
+                with open(file_path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    if profile_name in data:
+                        return data[profile_name]
+        except Exception:
+            pass
+
         return DEFAULT_KEYMAPS.get(profile_name, DEFAULT_KEYMAPS.get("custom", {}))
 
     def save_keymap(self, profile_name: str, keymap: Dict[str, Any]):
-        """Saves keymap dict for given profile and writes to QSettings."""
+        """Saves keymap dict for given profile and writes to QSettings and disk."""
         try:
             data = {}
             if self._settings.custom_keymaps_json:
@@ -240,8 +291,19 @@ class SettingsManager:
                     data = json.loads(self._settings.custom_keymaps_json)
                 except Exception:
                     data = {}
+            if not data:
+                # Check disk file
+                try:
+                    file_path = self.get_keymaps_file_path()
+                    if os.path.exists(file_path):
+                        with open(file_path, "r", encoding="utf-8") as f:
+                            data = json.load(f)
+                except Exception:
+                    data = {}
+
             data[profile_name] = keymap
             self._settings.custom_keymaps_json = json.dumps(data)
+            self._settings.joystick_profile = profile_name
             if "wasd" in keymap:
                 w = keymap["wasd"]
                 self._settings.joystick_x = float(w.get("x", self._settings.joystick_x))

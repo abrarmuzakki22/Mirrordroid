@@ -5,12 +5,13 @@
 
 import logging
 import os
+import sys
 import threading
 import time
 from typing import Callable, Optional, Tuple, Any
 
 try:
-    from PySide6.QtCore import QByteArray, QEvent, Qt, QThread, Signal, QTimer, QSize
+    from PySide6.QtCore import QByteArray, QEvent, Qt, QThread, Signal, QTimer, QSize, Slot
     from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeySequence, QPixmap
     from PySide6.QtWidgets import (
         QApplication,
@@ -22,6 +23,7 @@ try:
         QMainWindow,
         QMessageBox,
         QPushButton,
+        QSlider,
         QStatusBar,
         QVBoxLayout,
         QWidget,
@@ -34,6 +36,8 @@ except (ImportError, Exception):
         def emit(self, *args, **kwargs): pass
         def connect(self, slot): pass
         def disconnect(self, *args): pass
+    def Slot(*types, **kwargs):
+        return lambda fn: fn
     class QThread:
         pass
     class QMainWindow:
@@ -128,8 +132,8 @@ QPushButton#pinOverlayBtn:checked {
 /* --- Fluent TitleBar / Header --- */
 
 QLabel#brandIconBox {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #00d2ff, stop:1 #00f29b);
-    border-radius: 7px;
+    background: transparent;
+    border-radius: 6px;
     min-width: 24px;
     max-width: 24px;
     min-height: 24px;
@@ -255,11 +259,11 @@ QLabel#stripKicker {
 QPushButton.stripBtn {
     background-color: #161c2d;
     border: 1px solid #21293e;
-    border-radius: 7px;
+    border-radius: 6px;
     color: #cbd5e1;
     font-size: 11px;
     font-weight: 500;
-    padding: 4px 10px;
+    padding: 3px 6px;
     min-height: 22px;
 }
 
@@ -315,13 +319,50 @@ QWidget#workspaceViewport {
     background-color: #07090e;
 }
 
-QFrame#floatingToolbox {
+QFrame#floatingToolbox, QFrame#rightFloatingToolbox {
     background-color: rgba(16, 21, 34, 0.92);
     border: 1px solid rgba(0, 210, 255, 0.25);
     border-radius: 16px;
     padding: 6px;
     min-width: 44px;
     max-width: 44px;
+}
+
+QSlider#rightVolSlider {
+    min-height: 85px;
+    max-height: 110px;
+    min-width: 28px;
+    max-width: 28px;
+}
+
+QSlider#rightVolSlider::groove:vertical {
+    background: #151c2e;
+    width: 6px;
+    border-radius: 3px;
+}
+
+QSlider#rightVolSlider::sub-page:vertical {
+    background: #151c2e;
+    border-radius: 3px;
+}
+
+QSlider#rightVolSlider::add-page:vertical {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #00f29b, stop:1 #00d2ff);
+    border-radius: 3px;
+}
+
+QSlider#rightVolSlider::handle:vertical {
+    background: #00f29b;
+    border: 1px solid #ffffff;
+    height: 12px;
+    width: 12px;
+    margin: 0 -3px;
+    border-radius: 6px;
+}
+
+QSlider#rightVolSlider::handle:vertical:hover {
+    background: #ffffff;
+    border: 1px solid #00f29b;
 }
 
 QPushButton.toolIconBtn {
@@ -573,25 +614,43 @@ class VideoThread(QThread if PYSIDE_AVAILABLE else object):
 
 
 class AudioConnectWorker(QThread if PYSIDE_AVAILABLE else object):
-    """Background worker establishing audio stream handshake without blocking the GUI thread."""
+    """Background worker establishing audio stream handshake with multi-host fallback without blocking GUI."""
     connected = Signal(object, object)
     failed = Signal(str)
 
-    def __init__(self, host: str, port: int, timeout: float = 3.5, parent=None):
+    def __init__(self, hosts: Any, port: int = 27185, timeout: float = 3.5, parent=None):
         if PYSIDE_AVAILABLE:
             super().__init__(parent)
-        self.host = host
+        if isinstance(hosts, str):
+            self.hosts = [hosts]
+        else:
+            self.hosts = list(hosts)
         self.port = port
         self.timeout = timeout
+        self._stopped = False
+
+    def stop(self):
+        self._stopped = True
 
     def run(self):
-        try:
-            from client.audio import AudioStreamReader
-            reader = AudioStreamReader(host=self.host, port=self.port)
-            handshake = reader.connect_and_read_handshake(timeout=self.timeout)
-            self.connected.emit(reader, handshake)
-        except Exception as e:
-            self.failed.emit(str(e))
+        from client.audio import AudioStreamReader
+        last_err = None
+        for host in self.hosts:
+            if self._stopped:
+                return
+            try:
+                reader = AudioStreamReader(host=host, port=self.port)
+                handshake = reader.connect_and_read_handshake(timeout=self.timeout)
+                if handshake and not self._stopped:
+                    logger.info(f"Audio handshake established with {host}:{self.port}")
+                    self.connected.emit(reader, handshake)
+                    return
+            except Exception as e:
+                last_err = e
+                logger.info(f"Audio probe to {host}:{self.port} unsuccessful ({e}), trying next candidate...")
+
+        if not self._stopped:
+            self.failed.emit(f"Could not connect to audio stream on {self.hosts}: {last_err}")
 
 
 class WorkspaceOverlayContainer(QWidget if PYSIDE_AVAILABLE else object):
@@ -612,6 +671,7 @@ class WorkspaceOverlayContainer(QWidget if PYSIDE_AVAILABLE else object):
         self.video_widget: Optional[VideoWidget] = None
         self.top_overlay: Optional[QFrame] = None
         self.floating_toolbox: Optional[QFrame] = None
+        self.right_floating_toolbox: Optional[QFrame] = None
         self.bottom_overlay: Optional[QWidget] = None
         self.top_pull_tab: Optional[QPushButton] = None
         self.bottom_pull_tab: Optional[QPushButton] = None
@@ -624,15 +684,19 @@ class WorkspaceOverlayContainer(QWidget if PYSIDE_AVAILABLE else object):
         self._hide_timer.setInterval(1800)
         self._hide_timer.timeout.connect(self.hide_top_overlay)
 
-    def set_widgets(self, video_widget: VideoWidget, top_overlay: QFrame, floating_toolbox: QFrame, bottom_overlay: Optional[QWidget] = None):
+    def set_widgets(self, video_widget: VideoWidget, top_overlay: QFrame, floating_toolbox: QFrame, bottom_overlay: Optional[QWidget] = None, right_floating_toolbox: Optional[QFrame] = None):
         self.video_widget = video_widget
         self.top_overlay = top_overlay
         self.floating_toolbox = floating_toolbox
         self.bottom_overlay = bottom_overlay
+        self.right_floating_toolbox = right_floating_toolbox
 
         self.video_widget.setParent(self)
         self.top_overlay.setParent(self)
         self.floating_toolbox.setParent(self)
+        if self.right_floating_toolbox:
+            self.right_floating_toolbox.setParent(self)
+            self.right_floating_toolbox.installEventFilter(self)
 
         self.top_pull_tab = QPushButton("▼ Menu MirrorDroid (F12)", self)
         self.top_pull_tab.setObjectName("topPullTab")
@@ -760,6 +824,17 @@ class WorkspaceOverlayContainer(QWidget if PYSIDE_AVAILABLE else object):
             tb_y = max(top_h + 10, tb_y)
         self.floating_toolbox.setGeometry(14, tb_y, tb_w, tb_h)
 
+        # 3b. Floating toolbox on the right (Volume, Slider, Rotate, Power, Screen Off)
+        if self.right_floating_toolbox:
+            rtb_size = self.right_floating_toolbox.sizeHint()
+            rtb_w = max(44, rtb_size.width())
+            rtb_h = max(260, rtb_size.height())
+            rtb_y = (h - rtb_h) // 2
+            if self._top_overlay_visible and self._top_overlay_pinned:
+                rtb_y = max(top_h + 10, rtb_y)
+            self.right_floating_toolbox.setGeometry(w - rtb_w - 14, rtb_y, rtb_w, rtb_h)
+            self.right_floating_toolbox.setVisible(True)
+
         # 4. Bottom overlay (Status bar)
         if self.bottom_overlay:
             bot_h = max(32, self.bottom_overlay.sizeHint().height())
@@ -780,6 +855,8 @@ class WorkspaceOverlayContainer(QWidget if PYSIDE_AVAILABLE else object):
         # Z-order stacking
         self.video_widget.lower()
         self.floating_toolbox.raise_()
+        if self.right_floating_toolbox:
+            self.right_floating_toolbox.raise_()
         self.top_overlay.raise_()
         if self.bottom_overlay and self._bottom_overlay_visible:
             self.bottom_overlay.raise_()
@@ -900,13 +977,16 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         self.video_widget = VideoWidget()
         self.video_widget.set_device_dimensions(self.handshake.width, self.handshake.height)
         s = self.settings_manager.current
-        self.video_widget.update_game_settings(
-            s.joystick_x, s.joystick_y, s.joystick_radius,
-            s.joystick_opacity, s.joystick_profile, s.extra_keys_enabled
-        )
+        self.video_widget.settings_manager = self.settings_manager
+        self.video_widget.joystick_opacity = s.joystick_opacity
+        self.video_widget.button_radius_scale = getattr(s, 'button_radius_scale', 1.0)
+        self.video_widget.extra_keys_enabled = s.extra_keys_enabled
+        self.video_widget.load_keymap_profile(s.joystick_profile, self.settings_manager)
         if s.game_mode:
             self.video_widget.set_game_mode(True)
         self.video_widget.joystick_repositioned.connect(self._on_joystick_repositioned)
+        self.video_widget.keymapper_mode_changed.connect(self._on_keymapper_mode_changed)
+        self.video_widget.keymap_saved.connect(self._on_keymap_saved)
         if self.controller:
             self.video_widget.control_manager = self.controller
             if hasattr(self.controller, 'device_rotated_signal'):
@@ -931,6 +1011,9 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         # 3. Left Floating Toolbox
         self.floating_toolbox = self._build_floating_toolbox()
 
+        # 3b. Right Floating Toolbox (Volume, Slider, Rotate, Power, Screen Off)
+        self.right_floating_toolbox = self._build_right_floating_toolbox()
+
         # 4. Bottom Status Diagnostics Bar as Overlay
         self.status_bar = QStatusBar()
         self.status_bar.setObjectName("bottomOverlayStatusBar")
@@ -943,6 +1026,7 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
             self.top_overlay,
             self.floating_toolbox,
             self.status_bar,
+            right_floating_toolbox=self.right_floating_toolbox,
         )
         self.setCentralWidget(self.overlay_container)
 
@@ -961,7 +1045,21 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
 
         icon_box = QLabel()
         icon_box.setObjectName("brandIconBox")
-        icon_box.setText(" 📱 ")
+        icon_path = ""
+        for cand in [
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "assets", "icon.png"),
+            os.path.join(getattr(sys, "_MEIPASS", ""), "assets", "icon.png"),
+            os.path.join(os.path.dirname(sys.executable), "assets", "icon.png"),
+            os.path.join(os.path.dirname(sys.executable), "_internal", "assets", "icon.png"),
+        ]:
+            if cand and os.path.exists(cand):
+                icon_path = cand
+                break
+        if icon_path:
+            pix = QPixmap(icon_path).scaled(24, 24, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            icon_box.setPixmap(pix)
+        else:
+            icon_box.setText(" 📱 ")
         icon_box.setAlignment(Qt.AlignmentFlag.AlignCenter)
         brand_row.addWidget(icon_box)
 
@@ -994,6 +1092,8 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
 
         self.device_chip_label = QLabel(self._device_name)
         self.device_chip_label.setObjectName("deviceChipText")
+        self.device_chip_label.setToolTip(self._device_name)
+        self.device_label = self.device_chip_label
         chip_layout.addWidget(self.device_chip_label)
 
         conn_type = "Wi-Fi 5GHz" if self.serial and ":" in str(self.serial) else "USB Cable"
@@ -1048,29 +1148,29 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         strip = QFrame(parent)
         strip.setObjectName("quickActionStrip")
         s_layout = QHBoxLayout(strip)
-        s_layout.setContentsMargins(12, 0, 12, 0)
-        s_layout.setSpacing(6)
+        s_layout.setContentsMargins(8, 0, 8, 0)
+        s_layout.setSpacing(4)
 
         # 1. Navigation Cluster
         kicker = QLabel("NAV")
         kicker.setObjectName("stripKicker")
         s_layout.addWidget(kicker)
 
-        self.back_btn = QPushButton("◀  Back")
+        self.back_btn = QPushButton("◀ Back")
         self.back_btn.setObjectName("navBackBtn")
         self.back_btn.setProperty("class", "stripBtn")
         self.back_btn.setToolTip("Android Back (Esc / Right-Click)")
         self.back_btn.clicked.connect(self._on_back_clicked)
         s_layout.addWidget(self.back_btn)
 
-        self.home_btn = QPushButton("●  Home")
+        self.home_btn = QPushButton("● Home")
         self.home_btn.setObjectName("navHomeBtn")
         self.home_btn.setProperty("class", "stripBtn")
         self.home_btn.setToolTip("Android Home (Middle-Click)")
         self.home_btn.clicked.connect(self._on_home_clicked)
         s_layout.addWidget(self.home_btn)
 
-        self.app_switch_btn = QPushButton("■  Recent")
+        self.app_switch_btn = QPushButton("■ Recent")
         self.app_switch_btn.setObjectName("navRecentBtn")
         self.app_switch_btn.setProperty("class", "stripBtn")
         self.app_switch_btn.setToolTip("Android Recent Apps")
@@ -1083,41 +1183,43 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         s_layout.addWidget(div1)
 
         # 2. Controls Cluster
-        self.rotate_btn = QPushButton("⟳  Rotate")
+        self.rotate_btn = QPushButton("⟳ Putar")
         self.rotate_btn.setProperty("class", "stripBtn")
         self.rotate_btn.setCheckable(True)
         self.rotate_btn.setToolTip("Putar Layar Ponsel (Rotate)")
         self.rotate_btn.clicked.connect(self._on_rotate_clicked)
         s_layout.addWidget(self.rotate_btn)
 
-        power_btn = QPushButton("⚡  Power")
+        power_btn = QPushButton("⚡ Power")
         power_btn.setObjectName("ctrlPowerBtn")
         power_btn.setProperty("class", "stripBtn")
         power_btn.setToolTip("Kunci / Bangunkan Layar Ponsel")
         power_btn.clicked.connect(self._on_power_clicked)
         s_layout.addWidget(power_btn)
 
-        vol_down_btn = QPushButton("🔉 Vol-")
+        vol_down_btn = QPushButton("🔉")
         vol_down_btn.setProperty("class", "stripBtn")
         vol_down_btn.setToolTip("Volume Down")
         vol_down_btn.clicked.connect(self._on_vol_down_clicked)
         s_layout.addWidget(vol_down_btn)
 
-        vol_up_btn = QPushButton("🔊 Vol+")
+        vol_up_btn = QPushButton("🔊")
         vol_up_btn.setProperty("class", "stripBtn")
         vol_up_btn.setToolTip("Volume Up")
         vol_up_btn.clicked.connect(self._on_vol_up_clicked)
         s_layout.addWidget(vol_up_btn)
 
-        self.mute_btn = QPushButton("🎧 Audio: Live")
+        self.mute_btn = QPushButton("🎧 Audio")
         self.mute_btn.setObjectName("ctrlAudioBtn")
         self.mute_btn.setProperty("class", "stripBtn")
         self.mute_btn.setProperty("active", "true")
-        self.mute_btn.setToolTip("Toggle Live Audio Streaming / Mute")
+        self.mute_btn.setToolTip("Klik: Toggle Mute / Aktifkan | Klik Kanan: Opsi Audio Lengkap")
         self.mute_btn.clicked.connect(self._toggle_audio_mute)
+        self.mute_btn.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.mute_btn.customContextMenuRequested.connect(self._show_audio_context_menu)
         s_layout.addWidget(self.mute_btn)
 
-        self.screen_off_btn = QPushButton("🌙 Screen Off")
+        self.screen_off_btn = QPushButton("🌙 Layar Off")
         self.screen_off_btn.setProperty("class", "stripBtn")
         self.screen_off_btn.setToolTip("Matikan Layar Ponsel saat Mirroring")
         self.screen_off_btn.clicked.connect(self._toggle_screen_power)
@@ -1130,41 +1232,50 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
 
         # 3. Utilities Cluster
         s = self.settings_manager.current
-        self.game_mode_btn = QPushButton("🎮 Game (WASD)")
+        self.game_mode_btn = QPushButton("🎮 Game")
         self.game_mode_btn.setProperty("class", "stripBtn")
         self.game_mode_btn.setCheckable(True)
         self.game_mode_btn.setChecked(s.game_mode)
-        self.game_mode_btn.setToolTip("Kontrol Game WASD")
+        self.game_mode_btn.setToolTip("Toggle Mode Game WASD (F10)")
         self.game_mode_btn.clicked.connect(self._toggle_game_mode)
         s_layout.addWidget(self.game_mode_btn)
 
-        self.game_settings_btn = QPushButton("⚙ Menu Game")
+        self.edit_keymap_btn = QPushButton("🎯 Atur Tombol")
+        self.edit_keymap_btn.setObjectName("editKeymapBtn")
+        self.edit_keymap_btn.setProperty("class", "stripBtn")
+        self.edit_keymap_btn.setCheckable(True)
+        self.edit_keymap_btn.setChecked(False)
+        self.edit_keymap_btn.setToolTip("Atur Tata Letak Tombol Langsung di Layar Game (Visual Keymapper)")
+        self.edit_keymap_btn.clicked.connect(self._toggle_on_screen_keymapper)
+        s_layout.addWidget(self.edit_keymap_btn)
+
+        self.game_settings_btn = QPushButton("⚙ Opsi")
         self.game_settings_btn.setProperty("class", "stripBtn")
-        self.game_settings_btn.setToolTip("Buka Studio Pengaturan Game, Letak WASD, Opasitas & Keymapper (F10)")
+        self.game_settings_btn.setToolTip("Buka Studio Pengaturan Opasitas & Preset Game")
         self.game_settings_btn.clicked.connect(self._open_game_controls_dialog)
         s_layout.addWidget(self.game_settings_btn)
 
-        clip_btn = QPushButton("📋 Sync Clipboard")
+        clip_btn = QPushButton("📋 Clip")
         clip_btn.setProperty("class", "stripBtn")
         clip_btn.setToolTip("Sinkronisasi Clipboard Ponsel")
         clip_btn.clicked.connect(lambda: self._on_clipboard_synced("Synced"))
         s_layout.addWidget(clip_btn)
 
-        self.scale_mode_btn = QPushButton("⛶ Mode: Rasio Asli")
+        self.scale_mode_btn = QPushButton("⛶ Rasio")
         self.scale_mode_btn.setObjectName("scaleModeBtn")
         self.scale_mode_btn.setProperty("class", "stripBtn")
         self.scale_mode_btn.setToolTip("Ganti Mode Tampilan: Rasio Asli (1:1) / Penuhi Layar")
         self.scale_mode_btn.clicked.connect(self._cycle_scale_mode)
         s_layout.addWidget(self.scale_mode_btn)
 
-        self.fullscreen_btn = QPushButton("⛶ Layar Penuh")
+        self.fullscreen_btn = QPushButton("⛶ Full")
         self.fullscreen_btn.setObjectName("stripFullscreenBtn")
         self.fullscreen_btn.setProperty("class", "stripBtn")
         self.fullscreen_btn.setToolTip("Layar Penuh (F11)")
         self.fullscreen_btn.clicked.connect(self._toggle_fullscreen)
         s_layout.addWidget(self.fullscreen_btn)
 
-        self.status_toggle_btn = QPushButton("📊 Status Bar")
+        self.status_toggle_btn = QPushButton("📊 Status")
         self.status_toggle_btn.setObjectName("statusToggleBtn")
         self.status_toggle_btn.setProperty("class", "stripBtn")
         self.status_toggle_btn.setCheckable(True)
@@ -1175,14 +1286,14 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
 
         s_layout.addStretch(1)
 
-        self.menu_toggle_btn = QPushButton("🔼 Sembunyikan (F12)")
+        self.menu_toggle_btn = QPushButton("▲ Tutup")
         self.menu_toggle_btn.setObjectName("menuToggleBtn")
         self.menu_toggle_btn.setProperty("class", "stripBtn")
         self.menu_toggle_btn.setToolTip("Sembunyikan Overlay Menu ini (F12)")
         self.menu_toggle_btn.clicked.connect(self._toggle_top_overlay)
         s_layout.addWidget(self.menu_toggle_btn)
 
-        self.pin_overlay_btn = QPushButton("📌 Pin")
+        self.pin_overlay_btn = QPushButton("📌")
         self.pin_overlay_btn.setObjectName("pinOverlayBtn")
         self.pin_overlay_btn.setCheckable(True)
         self.pin_overlay_btn.setChecked(False)
@@ -1243,6 +1354,95 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         tb_col.addWidget(remote_btn)
 
         return tb
+
+    def _build_right_floating_toolbox(self) -> QFrame:
+        """
+        Builds the sleek Right Floating Tool Panel (Toolbox Kanan):
+        Contains vertical volume slider, Vol Up/Down, Screen Rotate, Screen Off, Power, and Game Mode toggle.
+        Eliminates the empty right space while offering instant one-click device interactions.
+        """
+        tb = QFrame()
+        tb.setObjectName("rightFloatingToolbox")
+        tb_col = QVBoxLayout(tb)
+        tb_col.setContentsMargins(4, 8, 4, 8)
+        tb_col.setSpacing(6)
+        tb_col.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+
+        # Tool 1: Volume Up
+        vol_up_btn = QPushButton("🔊")
+        vol_up_btn.setProperty("class", "toolIconBtn")
+        vol_up_btn.setToolTip("Volume Up (+5%)")
+        vol_up_btn.clicked.connect(self._on_vol_up_clicked)
+        tb_col.addWidget(vol_up_btn)
+
+        # Tool 2: Vertical Volume Slider
+        self.right_vol_slider = QSlider(Qt.Orientation.Vertical)
+        self.right_vol_slider.setObjectName("rightVolSlider")
+        self.right_vol_slider.setRange(0, 100)
+        current_vol = 100
+        if hasattr(self, 'settings_manager'):
+            current_vol = int(self.settings_manager.current.audio_volume * 100)
+        self.right_vol_slider.setValue(current_vol)
+        self.right_vol_slider.setToolTip(f"Volume: {current_vol}%")
+        self.right_vol_slider.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.right_vol_slider.valueChanged.connect(self._on_right_vol_slider_changed)
+        tb_col.addWidget(self.right_vol_slider, 0, Qt.AlignmentFlag.AlignHCenter)
+
+        # Tool 3: Volume Down
+        vol_down_btn = QPushButton("🔉")
+        vol_down_btn.setProperty("class", "toolIconBtn")
+        vol_down_btn.setToolTip("Volume Down (-5%)")
+        vol_down_btn.clicked.connect(self._on_vol_down_clicked)
+        tb_col.addWidget(vol_down_btn)
+
+        tb_col.addSpacing(4)
+        div = QFrame()
+        div.setStyleSheet("background-color: #21293e; min-height: 1px; max-height: 1px;")
+        tb_col.addWidget(div)
+        tb_col.addSpacing(4)
+
+        # Tool 4: Rotate Screen
+        rot_btn = QPushButton("⟳")
+        rot_btn.setProperty("class", "toolIconBtn")
+        rot_btn.setToolTip("Rotate Device Screen (Portrait / Landscape)")
+        rot_btn.clicked.connect(self._on_rotate_clicked)
+        tb_col.addWidget(rot_btn)
+
+        # Tool 5: Screen Off / Sleep
+        off_btn = QPushButton("🌙")
+        off_btn.setProperty("class", "toolIconBtn")
+        off_btn.setToolTip("Screen Off (Turns off phone display to save power)")
+        off_btn.clicked.connect(self._toggle_screen_power)
+        tb_col.addWidget(off_btn)
+
+        # Tool 6: Power Key
+        pwr_btn = QPushButton("⚡")
+        pwr_btn.setProperty("class", "toolIconBtn")
+        pwr_btn.setToolTip("Power Button (Wake / Lock phone)")
+        pwr_btn.clicked.connect(self._on_power_clicked)
+        tb_col.addWidget(pwr_btn)
+
+        # Tool 7: Game Mode WASD & Overlay
+        self.right_game_btn = QPushButton("🎮")
+        self.right_game_btn.setProperty("class", "toolIconBtn")
+        self.right_game_btn.setCheckable(True)
+        s = self.settings_manager.current if hasattr(self, 'settings_manager') else None
+        if s and s.game_mode:
+            self.right_game_btn.setChecked(True)
+        self.right_game_btn.setToolTip("Game Mode WASD Joystick & Keymapper (F10)")
+        self.right_game_btn.clicked.connect(self._toggle_game_mode)
+        tb_col.addWidget(self.right_game_btn)
+
+        return tb
+
+    def _on_right_vol_slider_changed(self, value: int):
+        vol_float = max(0.0, min(1.0, value / 100.0))
+        if hasattr(self, 'right_vol_slider'):
+            self.right_vol_slider.setToolTip(f"Volume: {value}%")
+        if getattr(self, 'audio_player', None):
+            self.audio_player.set_volume(vol_float)
+        if hasattr(self, 'settings_manager'):
+            self.settings_manager.current.audio_volume = vol_float
 
     def _setup_status_bar(self):
         """Constructs the Stitch diagnostics bar at the bottom."""
@@ -1423,6 +1623,7 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
                 self.mute_btn.setProperty("active", "false")
                 self.mute_btn.style().unpolish(self.mute_btn)
                 self.mute_btn.style().polish(self.mute_btn)
+                self._update_audio_btn_tooltip()
             return
         try:
             from client.audio import AudioPlayer, AudioThread
@@ -1431,6 +1632,17 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
                 channels=self.audio_handshake.channels,
                 parent=self
             )
+            if self.audio_player.error_message:
+                logger.error(f"Cannot start audio pipeline: {self.audio_player.error_message}")
+                self.status_bar.showMessage(f"Audio Error: {self.audio_player.error_message}", 5000)
+                if hasattr(self, 'mute_btn'):
+                    self.mute_btn.setText("🎧 Audio: Off")
+                    self.mute_btn.setProperty("active", "false")
+                    self.mute_btn.style().unpolish(self.mute_btn)
+                    self.mute_btn.style().polish(self.mute_btn)
+                    self._update_audio_btn_tooltip()
+                return
+
             if hasattr(self, 'settings_manager'):
                 s = self.settings_manager.current
                 self.audio_player.set_volume(s.audio_volume)
@@ -1438,14 +1650,18 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
             self.audio_thread = AudioThread(
                 self.audio_reader, self.audio_handshake, self.audio_player, parent=self
             )
+            self.audio_thread.audio_error.connect(self._on_audio_thread_error)
+            self.audio_thread.stream_started.connect(self._on_audio_stream_started)
             self.audio_thread.start()
+            self._audio_expected = True
             if hasattr(self, 'mute_btn'):
                 is_muted = self.audio_player.is_muted()
-                self.mute_btn.setText("🔇 Audio: Muted" if is_muted else "🎧 Audio: Live")
+                self.mute_btn.setText("🔇 Audio: Muted" if is_muted else "⏳ Audio...")
                 self.mute_btn.setProperty("active", "false" if is_muted else "true")
                 self.mute_btn.style().unpolish(self.mute_btn)
                 self.mute_btn.style().polish(self.mute_btn)
-            logger.info("Audio pipeline initialized and active.")
+            self._update_audio_btn_tooltip()
+            logger.info("Audio pipeline initialized and awaiting first packet.")
         except Exception as e:
             logger.warning(f"Failed to initialize audio pipeline: {e}")
 
@@ -1454,18 +1670,157 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
             is_muted = not self.audio_player.is_muted()
             self.audio_player.set_muted(is_muted)
             if hasattr(self, 'mute_btn'):
-                self.mute_btn.setText("🔇 Audio: Muted" if is_muted else "🎧 Audio: Live")
-                self.mute_btn.setProperty("active", "false" if is_muted else "true")
+                is_streaming = getattr(self.audio_thread, '_first_frame_emitted', False)
+                self.mute_btn.setText("🔇 Audio: Muted" if is_muted else ("🎧 Audio: Live" if is_streaming else "⏳ Audio..."))
+                self.mute_btn.setProperty("active", "false" if (is_muted or not is_streaming) else "true")
                 self.mute_btn.style().unpolish(self.mute_btn)
                 self.mute_btn.style().polish(self.mute_btn)
             self.status_bar.showMessage("Audio muted on PC." if is_muted else "Audio unmuted on PC.", 3000)
             return
         self._start_audio_pipeline_async()
 
+    def _show_audio_context_menu(self, pos):
+        if not PYSIDE_AVAILABLE:
+            return
+        from PySide6.QtWidgets import QMenu
+        menu = QMenu(self)
+        menu.setStyleSheet("""
+            QMenu {
+                background-color: #0f172a;
+                color: #e2e8f0;
+                border: 1px solid rgba(255, 255, 255, 0.15);
+                border-radius: 8px;
+                padding: 4px;
+            }
+            QMenu::item {
+                padding: 6px 14px;
+                border-radius: 4px;
+            }
+            QMenu::item:selected {
+                background-color: #1e293b;
+                color: #00f29b;
+            }
+        """)
+        action_live = menu.addAction("🎧 Aktifkan Audio (Live)")
+        action_mute = menu.addAction("🔇 Bisukan Audio (Mute)")
+        action_stop = menu.addAction("⏹ Matikan Audio Stream (Off)")
+
+        # Audio Routing Settings (HP Mute vs Duplicate)
+        menu.addSeparator()
+        routing_menu = menu.addMenu("📱 Rute Audio Speaker")
+        action_only_pc = routing_menu.addAction("📴 Hanya di Laptop (HP Mute)")
+        action_only_pc.setCheckable(True)
+        action_dup_phone = routing_menu.addAction("🔊 Duplikasi ke Speaker HP (Android 13+)")
+        action_dup_phone.setCheckable(True)
+
+        current_dup = self.settings_manager.current.audio_dup if hasattr(self, 'settings_manager') else False
+        if not current_dup:
+            action_only_pc.setChecked(True)
+        else:
+            action_dup_phone.setChecked(True)
+
+        # Available audio output devices on laptop
+        from PySide6.QtMultimedia import QMediaDevices
+        devices = QMediaDevices.audioOutputs()
+        if devices:
+            menu.addSeparator()
+            dev_menu = menu.addMenu("🔊 Perangkat Output (Laptop)")
+            current_dev_name = getattr(self.audio_player, 'device_name', '')
+            for dev in devices:
+                dev_action = dev_menu.addAction(dev.description())
+                dev_action.setCheckable(True)
+                if dev.description() in current_dev_name:
+                    dev_action.setChecked(True)
+                dev_action.triggered.connect(lambda checked, d=dev: self._switch_audio_output_device(d))
+
+        is_running = bool(self.audio_player and self.audio_thread and self.audio_thread.isRunning())
+        is_muted = self.audio_player.is_muted() if self.audio_player else False
+
+        if is_running and not is_muted:
+            action_live.setEnabled(False)
+        if is_running and is_muted:
+            action_mute.setEnabled(False)
+        if not is_running:
+            action_mute.setEnabled(False)
+            action_stop.setEnabled(False)
+
+        chosen = menu.exec(self.mute_btn.mapToGlobal(pos))
+        if chosen == action_live:
+            if not is_running:
+                self._start_audio_pipeline_async()
+            elif self.audio_player:
+                self.audio_player.set_muted(False)
+                if self.audio_thread and getattr(self.audio_thread, '_first_frame_emitted', False):
+                    self.mute_btn.setText("🎧 Audio: Live")
+                    self.mute_btn.setProperty("active", "true")
+                else:
+                    self.mute_btn.setText("⏳ Audio...")
+                    self.mute_btn.setProperty("active", "false")
+                self.mute_btn.style().unpolish(self.mute_btn)
+                self.mute_btn.style().polish(self.mute_btn)
+                self._update_audio_btn_tooltip()
+        elif chosen == action_mute:
+            if self.audio_player:
+                self.audio_player.set_muted(True)
+                self.mute_btn.setText("🔇 Audio: Muted")
+                self.mute_btn.setProperty("active", "false")
+                self.mute_btn.style().unpolish(self.mute_btn)
+                self.mute_btn.style().polish(self.mute_btn)
+                self._update_audio_btn_tooltip()
+        elif chosen == action_stop:
+            self._audio_expected = False
+            self._stop_audio_pipeline()
+            self.mute_btn.setText("🎧 Audio: Off")
+            self.mute_btn.setProperty("active", "false")
+            self.mute_btn.style().unpolish(self.mute_btn)
+            self.mute_btn.style().polish(self.mute_btn)
+            self.status_bar.showMessage("Audio stream dimatikan.", 3000)
+            self._update_audio_btn_tooltip()
+        elif chosen == action_only_pc:
+            if hasattr(self, 'settings_manager'):
+                self.settings_manager.current.audio_dup = False
+                self.settings_manager.save()
+            self.status_bar.showMessage("Mode Audio: Hanya di Laptop (HP Mute). Audio internal bersih tanpa mic.", 4000)
+            self._update_audio_btn_tooltip()
+        elif chosen == action_dup_phone:
+            if hasattr(self, 'settings_manager'):
+                self.settings_manager.current.audio_dup = True
+                self.settings_manager.save()
+            self.status_bar.showMessage("Mode Audio: Duplikasi ke Speaker HP (Android 13+).", 4000)
+            self._update_audio_btn_tooltip()
+
+    def _switch_audio_output_device(self, device):
+        if self.audio_player:
+            self.audio_player.set_output_device(device)
+            dev_name = self.audio_player.device_name
+            vol = int(self.audio_player.get_volume() * 100)
+            self.status_bar.showMessage(f"Audio output dialihkan ke: {dev_name} ({vol}% volume)", 3500)
+            self._update_audio_btn_tooltip()
+
+    def _update_audio_btn_tooltip(self):
+        if hasattr(self, 'mute_btn'):
+            dup_mode = "Duplikasi HP" if (hasattr(self, 'settings_manager') and self.settings_manager.current.audio_dup) else "HP Mute (Hanya Laptop)"
+            if self.audio_player:
+                dev = self.audio_player.device_name
+                vol = int(self.audio_player.get_volume() * 100)
+                muted = self.audio_player.is_muted()
+                written = self.audio_player.total_pcm_written
+                is_live = getattr(self.audio_thread, '_first_frame_emitted', False)
+                status = "Muted" if muted else ("Live" if is_live else "Buffering...")
+                self.mute_btn.setToolTip(
+                    f"Audio: {status} ({dup_mode}) | Volume: {vol}%\n"
+                    f"Output: {dev} | Written: {written}B\n"
+                    f"Klik: Toggle Mute | Klik Kanan: Opsi & Rute Audio"
+                )
+            else:
+                self.mute_btn.setToolTip(f"Audio: Off ({dup_mode})\nKlik: Aktifkan Audio | Klik Kanan: Opsi & Rute Audio")
+
     def _stop_audio_pipeline(self):
-        if getattr(self, '_audio_worker', None) and self._audio_worker.isRunning():
+        if getattr(self, '_audio_worker', None):
             try:
-                self._audio_worker.terminate()
+                self._audio_worker.stop()
+                if self._audio_worker.isRunning():
+                    self._audio_worker.wait(1000)
             except Exception:
                 pass
             self._audio_worker = None
@@ -1489,6 +1844,7 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
             except Exception:
                 pass
             self.audio_reader = None
+        self._update_audio_btn_tooltip()
 
     def _start_audio_pipeline_async(self):
         if getattr(self, '_audio_connecting', False):
@@ -1499,24 +1855,46 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
             self.mute_btn.setEnabled(False)
         self.status_bar.showMessage("Connecting to device audio stream...", 3000)
 
-        audio_host = "127.0.0.1"
-        if hasattr(self, 'serial') and self.serial and ":" in self.serial:
-            audio_host = self.serial.split(":")[0]
+        is_wifi = hasattr(self, 'serial') and self.serial and ":" in self.serial
+        target_ip = None
+        if is_wifi:
+            target_ip = self.serial.split(":")[0]
+        elif hasattr(self, 'settings_manager') and self.settings_manager.current.last_wifi_ip:
+            candidate = self.settings_manager.current.last_wifi_ip.split(":")[0]
+            if candidate and candidate != "127.0.0.1":
+                target_ip = candidate
 
-        self._audio_worker = AudioConnectWorker(audio_host, 27185, timeout=3.5, parent=self)
+        hosts = []
+        if is_wifi and target_ip and target_ip != "127.0.0.1":
+            # For Wi-Fi devices, connect directly to phone LAN IP without falling back to localhost
+            hosts = [target_ip]
+        else:
+            # For USB devices, ensure ADB forward is actively established before connecting to localhost
+            if hasattr(self, 'adb') and self.adb and hasattr(self, 'serial') and self.serial and ":" not in self.serial:
+                try:
+                    self.adb.forward(self.serial, 27185, getattr(self.adb, 'SOCKET_NAME_AUDIO', 'mirrordroid_audio'))
+                    logger.info(f"ADB audio forward established for {self.serial} on 127.0.0.1:27185")
+                except Exception as e:
+                    logger.warning(f"Failed to forward audio port over USB ADB: {e}")
+                    self._audio_connecting = False
+                    if hasattr(self, 'mute_btn'):
+                        self.mute_btn.setEnabled(True)
+                        self.mute_btn.setText("🎧 Audio: Off")
+                        self.mute_btn.setProperty("active", "false")
+                        self.mute_btn.style().unpolish(self.mute_btn)
+                        self.mute_btn.style().polish(self.mute_btn)
+                    self.status_bar.showMessage(f"Audio: Gagal forward port USB ADB ({e})", 4000)
+                    return
+            hosts = ["127.0.0.1"]
+
+        self._audio_worker = AudioConnectWorker(hosts, 27185, timeout=3.5, parent=self)
         self._audio_worker.connected.connect(self._on_audio_connected)
         self._audio_worker.failed.connect(self._on_audio_failed)
         self._audio_worker.start()
 
+    @Slot(object, object)
     def _on_audio_connected(self, reader, handshake):
         self._audio_connecting = False
-        if hasattr(self, 'mute_btn'):
-            self.mute_btn.setEnabled(True)
-            self.mute_btn.setText("🎧 Audio: Live")
-            self.mute_btn.setProperty("active", "true")
-            self.mute_btn.style().unpolish(self.mute_btn)
-            self.mute_btn.style().polish(self.mute_btn)
-
         self.audio_reader = reader
         self.audio_handshake = handshake
         try:
@@ -1526,6 +1904,18 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
                 channels=handshake.channels,
                 parent=self
             )
+            if self.audio_player.error_message:
+                logger.error(f"Audio connected but sink failed: {self.audio_player.error_message}")
+                self.status_bar.showMessage(f"Audio Error: {self.audio_player.error_message}", 5000)
+                if hasattr(self, 'mute_btn'):
+                    self.mute_btn.setEnabled(True)
+                    self.mute_btn.setText("🎧 Audio: Off")
+                    self.mute_btn.setProperty("active", "false")
+                    self.mute_btn.style().unpolish(self.mute_btn)
+                    self.mute_btn.style().polish(self.mute_btn)
+                    self._update_audio_btn_tooltip()
+                return
+
             if hasattr(self, 'settings_manager'):
                 s = self.settings_manager.current
                 self.audio_player.set_volume(s.audio_volume)
@@ -1533,27 +1923,72 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
             self.audio_thread = AudioThread(
                 self.audio_reader, self.audio_handshake, self.audio_player, parent=self
             )
+            self.audio_thread.audio_error.connect(self._on_audio_thread_error)
+            self.audio_thread.stream_started.connect(self._on_audio_stream_started)
             self.audio_thread.start()
-            self.status_bar.showMessage("Audio streaming active.", 3000)
-            logger.info("Audio pipeline connected and running in background.")
+            self._audio_expected = True
+            if hasattr(self, 'mute_btn'):
+                self.mute_btn.setEnabled(True)
+                is_muted = self.audio_player.is_muted()
+                self.mute_btn.setText("🔇 Audio: Muted" if is_muted else "⏳ Audio...")
+                self.mute_btn.setProperty("active", "false" if is_muted else "true")
+                self.mute_btn.style().unpolish(self.mute_btn)
+                self.mute_btn.style().polish(self.mute_btn)
+            dev_name = getattr(self.audio_player, 'device_name', 'Laptop Audio')
+            vol = int(self.audio_player.get_volume() * 100)
+            self.status_bar.showMessage(f"Audio tersambung, buffering ke {dev_name} ({vol}% volume)...", 3000)
+            self._update_audio_btn_tooltip()
+            logger.info("Audio pipeline connected, waiting for first packet.")
         except Exception as e:
             logger.warning(f"Failed to start audio playback: {e}")
             self.status_bar.showMessage(f"Audio playback error: {e}", 4000)
             if hasattr(self, 'mute_btn'):
-                self.mute_btn.setText("🔇 Audio: Off")
+                self.mute_btn.setEnabled(True)
+                self.mute_btn.setText("🎧 Audio: Off")
                 self.mute_btn.setProperty("active", "false")
                 self.mute_btn.style().unpolish(self.mute_btn)
                 self.mute_btn.style().polish(self.mute_btn)
+                self._update_audio_btn_tooltip()
 
+    @Slot()
+    def _on_audio_stream_started(self):
+        if hasattr(self, 'mute_btn') and self.audio_player:
+            is_muted = self.audio_player.is_muted()
+            self.mute_btn.setText("🔇 Audio: Muted" if is_muted else "🎧 Audio: Live")
+            self.mute_btn.setProperty("active", "false" if is_muted else "true")
+            self.mute_btn.style().unpolish(self.mute_btn)
+            self.mute_btn.style().polish(self.mute_btn)
+            dev_name = getattr(self.audio_player, 'device_name', 'Laptop Audio')
+            vol = int(self.audio_player.get_volume() * 100)
+            self.status_bar.showMessage(f"Audio Live: output ke {dev_name} ({vol}% volume)", 4000)
+            self._update_audio_btn_tooltip()
+        else:
+            self.status_bar.showMessage("Audio streaming live.", 3000)
+
+    @Slot(str)
+    def _on_audio_thread_error(self, err_msg: str):
+        logger.warning(f"Audio stream error: {err_msg}")
+        self._stop_audio_pipeline()
+        if hasattr(self, 'mute_btn'):
+            self.mute_btn.setEnabled(True)
+            self.mute_btn.setText("🎧 Audio: Off")
+            self.mute_btn.setProperty("active", "false")
+            self.mute_btn.style().unpolish(self.mute_btn)
+            self.mute_btn.style().polish(self.mute_btn)
+            self._update_audio_btn_tooltip()
+        self.status_bar.showMessage(f"Audio: {err_msg}", 4000)
+
+    @Slot(str)
     def _on_audio_failed(self, error: str):
         self._audio_connecting = False
         if hasattr(self, 'mute_btn'):
             self.mute_btn.setEnabled(True)
-            self.mute_btn.setText("🔇 Audio: Off")
+            self.mute_btn.setText("🎧 Audio: Off")
             self.mute_btn.setProperty("active", "false")
             self.mute_btn.style().unpolish(self.mute_btn)
             self.mute_btn.style().polish(self.mute_btn)
-        self.status_bar.showMessage("Audio: Device audio stream not ready.", 4000)
+            self._update_audio_btn_tooltip()
+        self.status_bar.showMessage(f"Audio: Gagal tersambung ke {error}", 4000)
         logger.info(f"Background audio connect failed: {error}")
 
     def _start_audio_pipeline(self) -> bool:
@@ -1628,10 +2063,10 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
             self.overlay_container._top_overlay_pinned = False
             self.overlay_container.hide_top_overlay(force=True)
             if hasattr(self, 'fullscreen_btn'):
-                self.fullscreen_btn.setText("⛶ Layar Penuh")
+                self.fullscreen_btn.setText("⛶ Full")
                 self.fullscreen_btn.setChecked(False)
             if hasattr(self, 'pin_overlay_btn'):
-                self.pin_overlay_btn.setText("📌 Pin")
+                self.pin_overlay_btn.setText("📌")
                 self.pin_overlay_btn.setChecked(False)
             self.status_bar.showMessage("Keluar dari Layar Penuh.", 2500)
         else:
@@ -1641,48 +2076,48 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
             self.overlay_container._top_overlay_pinned = False
             self.overlay_container.hide_top_overlay(force=True)
             if hasattr(self, 'fullscreen_btn'):
-                self.fullscreen_btn.setText("✕ Keluar Fullscreen")
+                self.fullscreen_btn.setText("✕ Exit")
                 self.fullscreen_btn.setChecked(True)
             if hasattr(self, 'pin_overlay_btn'):
-                self.pin_overlay_btn.setText("📌 Pin")
+                self.pin_overlay_btn.setText("📌")
                 self.pin_overlay_btn.setChecked(False)
 
     def _cycle_scale_mode(self):
         mode = self.video_widget.toggle_scale_mode()
         labels = {
-            "fit": "⛶ Mode: Rasio Asli",
-            "fill": "⛶ Mode: Penuhi (Fill)",
+            "fit": "⛶ Rasio",
+            "fill": "⛶ Penuh",
         }
         if hasattr(self, 'scale_mode_btn'):
-            self.scale_mode_btn.setText(labels.get(mode, "⛶ Mode Layar"))
+            self.scale_mode_btn.setText(labels.get(mode, "⛶ Rasio"))
         desc = "Rasio Asli (1:1 tanpa distorsi)" if mode == "fit" else "Penuhi Layar"
         self.status_bar.showMessage(f"Mode tampilan: {desc}", 2500)
 
     def _toggle_top_overlay(self):
         visible = self.overlay_container.toggle_top_overlay()
         if hasattr(self, 'menu_toggle_btn'):
-            self.menu_toggle_btn.setText("🔼 Sembunyikan (F12)" if visible else "▼ Buka Menu (F12)")
-        status_txt = "ditampilkan" if visible else "disembunyikan (tekan F12 / arahkan kursor ke atas)"
+            self.menu_toggle_btn.setText("▲ Tutup" if visible else "▼ Menu")
+        status_txt = "ditampilkan" if visible else "disembunyikan (F12)"
         self.status_bar.showMessage(f"Overlay Menu {status_txt}.", 2500)
 
     def _toggle_pin_overlay(self):
         is_pinned = self.overlay_container.toggle_pin_overlay()
         if hasattr(self, 'pin_overlay_btn'):
             if is_pinned:
-                self.pin_overlay_btn.setText("📌 Disematkan")
+                self.pin_overlay_btn.setText("📌 On")
                 self.pin_overlay_btn.setChecked(True)
                 self.status_bar.showMessage("Overlay Menu disematkan di atas.", 2500)
             else:
-                self.pin_overlay_btn.setText("📌 Pin")
+                self.pin_overlay_btn.setText("📌")
                 self.pin_overlay_btn.setChecked(False)
-                self.status_bar.showMessage("Overlay Menu auto-hide (arahkan kursor ke atas untuk memunculkan).", 2500)
+                self.status_bar.showMessage("Overlay Menu auto-hide.", 2500)
 
     def _toggle_status_bar_overlay(self):
         visible = self.overlay_container.toggle_bottom_overlay()
         if hasattr(self, 'status_toggle_btn'):
             self.status_toggle_btn.setChecked(visible)
-            self.status_toggle_btn.setText("📊 Status: On" if visible else "📊 Status: Off")
-        status_txt = "ditampilkan" if visible else "disembunyikan (tekan F9 untuk membuka)"
+            self.status_toggle_btn.setText("📊 Status")
+        status_txt = "ditampilkan" if visible else "disembunyikan (F9)"
         self.status_bar.showMessage(f"Overlay Status Bar {status_txt}.", 2500)
 
     def _on_escape_pressed(self):
@@ -1716,9 +2151,10 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         )
 
     def _update_usb_repair_visibility(self):
-        self.usb_repair_btn.setVisible(
-            self.usb_repair_callback is not None and self._usb_fault
-        )
+        show_repair = self.usb_repair_callback is not None and self._usb_fault
+        self.usb_repair_btn.setVisible(show_repair)
+        if show_repair and hasattr(self, 'status_bar'):
+            self.status_bar.setVisible(True)
 
     def _on_usb_repair_clicked(self):
         if self._usb_repairing or self.usb_repair_callback is None:
@@ -1916,7 +2352,7 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         self._stream_dead = False
         self._init_video_pipeline()
 
-        if self._audio_expected:
+        if self._audio_expected or (hasattr(self, 'audio_player') and self.audio_player is not None):
             self._stop_audio_pipeline()
             self._start_audio_pipeline()
 
@@ -1954,6 +2390,9 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
                 logger.error(f"Failed to send power key: {e}")
 
     def _on_vol_down_clicked(self):
+        if hasattr(self, 'right_vol_slider'):
+            cur = self.right_vol_slider.value()
+            self.right_vol_slider.setValue(max(0, cur - 5))
         if self.controller:
             try:
                 self.controller.press_volume_down()
@@ -1961,6 +2400,9 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
                 logger.error(f"Failed to send volume down: {e}")
 
     def _on_vol_up_clicked(self):
+        if hasattr(self, 'right_vol_slider'):
+            cur = self.right_vol_slider.value()
+            self.right_vol_slider.setValue(min(100, cur + 5))
         if self.controller:
             try:
                 self.controller.press_volume_up()
@@ -2008,13 +2450,42 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         self.settings_manager.save(s)
         if hasattr(self, 'game_mode_btn'):
             self.game_mode_btn.setChecked(new_state)
+        if hasattr(self, 'right_game_btn'):
+            self.right_game_btn.setChecked(new_state)
+        if hasattr(self, 'video_widget'):
+            self.video_widget.save_current_keymap()
         if new_state:
-            self.status_bar.showMessage("🎮 Game Mode Aktif: Gerak WASD • Klik Kanan Geser WASD • F10 Menu Game", 4500)
+            self.status_bar.showMessage("🎮 Game Mode Aktif: WASD analog • Klik 'Atur Tombol' untuk atur posisi di layar", 4500)
         else:
             self.status_bar.showMessage("Game Mode Dinonaktifkan", 2500)
 
+    def _toggle_on_screen_keymapper(self):
+        """Toggles the visual on-screen keymapper editor directly on the live stream."""
+        is_edit = self.video_widget.toggle_keymapper_edit_mode()
+        if hasattr(self, 'edit_keymap_btn'):
+            self.edit_keymap_btn.setChecked(is_edit)
+        if hasattr(self, 'game_mode_btn'):
+            self.game_mode_btn.setChecked(self.video_widget.game_mode_enabled)
+        if hasattr(self, 'right_game_btn'):
+            self.right_game_btn.setChecked(self.video_widget.game_mode_enabled)
+        if is_edit:
+            self.status_bar.showMessage("🎯 Mode Atur Tombol: Geser tombol langsung di layar game • Klik layar untuk tambah tombol baru", 5000)
+        else:
+            self.status_bar.showMessage("Mode Atur Tombol Selesai & Disimpan", 3000)
+
+    def _on_keymapper_mode_changed(self, is_edit: bool):
+        if hasattr(self, 'edit_keymap_btn'):
+            self.edit_keymap_btn.setChecked(is_edit)
+        if hasattr(self, 'game_mode_btn'):
+            self.game_mode_btn.setChecked(self.video_widget.game_mode_enabled)
+        if hasattr(self, 'right_game_btn'):
+            self.right_game_btn.setChecked(self.video_widget.game_mode_enabled)
+
+    def _on_keymap_saved(self, profile_name: str, keymap: dict):
+        self.status_bar.showMessage(f"✔ Tata letak tombol game [{profile_name.upper()}] berhasil disimpan!", 3500)
+
     def _open_game_controls_dialog(self):
-        """Opens the Game Controls & Keymapping Studio Dialog."""
+        """Opens the Game Controls Studio Dialog for Opacity & Profile presets."""
         try:
             from client.ui.game_controls_dialog import GameControlsDialog
             dlg = GameControlsDialog(self.settings_manager, self.video_widget, parent=self)
@@ -2022,9 +2493,13 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
                 s = self.settings_manager.current
                 if hasattr(self, 'game_mode_btn'):
                     self.game_mode_btn.setChecked(s.game_mode)
+                if hasattr(self, 'right_game_btn'):
+                    self.right_game_btn.setChecked(s.game_mode)
+                self.video_widget.load_keymap_profile(s.joystick_profile, self.settings_manager)
                 self.video_widget.update_game_settings(
                     s.joystick_x, s.joystick_y, s.joystick_radius,
-                    s.joystick_opacity, s.joystick_profile, s.extra_keys_enabled
+                    s.joystick_opacity, s.joystick_profile, s.extra_keys_enabled,
+                    getattr(s, 'button_radius_scale', 1.0)
                 )
                 self.video_widget.set_game_mode(s.game_mode)
         except Exception as e:
@@ -2035,6 +2510,8 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         s = self.settings_manager.current
         s.joystick_x = rx
         s.joystick_y = ry
+        self.settings_manager.save(s)
+        self.status_bar.showMessage(f"🕹 Letak WASD disimpan: X={int(rx*100)}%, Y={int(ry*100)}%", 2500)
         self.settings_manager.save(s)
         self.status_bar.showMessage(f"🕹 Letak WASD disimpan: X={int(rx*100)}%, Y={int(ry*100)}%", 2500)
 
@@ -2099,15 +2576,23 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
             self.audio_player.set_volume(settings.audio_volume)
             self.audio_player.set_muted(settings.audio_muted)
         if hasattr(self, 'mute_btn'):
-            if not settings.audio_enabled:
-                self.mute_btn.setText("🔇 Audio: Off")
+            is_streaming = bool(self.audio_thread and getattr(self.audio_thread, '_first_frame_emitted', False))
+            is_connecting = getattr(self, '_audio_connecting', False) or (self.audio_thread and not is_streaming)
+            if not settings.audio_enabled or not self.audio_thread:
+                self.mute_btn.setText("🎧 Audio: Off")
                 self.mute_btn.setProperty("active", "false")
             elif settings.audio_muted:
                 self.mute_btn.setText("🔇 Audio: Muted")
                 self.mute_btn.setProperty("active", "false")
-            else:
+            elif is_connecting:
+                self.mute_btn.setText("⏳ Audio...")
+                self.mute_btn.setProperty("active", "false")
+            elif is_streaming:
                 self.mute_btn.setText("🎧 Audio: Live")
                 self.mute_btn.setProperty("active", "true")
+            else:
+                self.mute_btn.setText("🎧 Audio: Off")
+                self.mute_btn.setProperty("active", "false")
             self.mute_btn.style().unpolish(self.mute_btn)
             self.mute_btn.style().polish(self.mute_btn)
         self.status_bar.showMessage("Preferences updated and saved.", 3000)
@@ -2122,6 +2607,17 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         dlg = HelpDialog(parent=self)
         dlg.exec()
 
+    def changeEvent(self, event):
+        """
+        Detects window activation loss (e.g. Snipping tool Win+Shift+S, Alt+Tab, Start menu)
+        and immediately releases any active multi-touch pointers, WASD virtual joystick,
+        or mouse touch on the Android phone.
+        """
+        if event.type() in (QEvent.Type.ActivationChange, QEvent.Type.WindowDeactivate):
+            if not self.isActiveWindow() and hasattr(self, 'video_widget') and self.video_widget:
+                self.video_widget._release_all_touches_and_keys()
+        super().changeEvent(event)
+
     def closeEvent(self, event):
         self._closing = True
         logger.info("MainWindow closing, shutting down pipelines...")
@@ -2131,9 +2627,16 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
             try:
                 self.settings_manager.current.window_geometry = bytes(self.saveGeometry())
                 if hasattr(self, 'video_widget'):
+                    if hasattr(self.settings_manager, 'save_keymap'):
+                        self.video_widget.save_current_keymap()
                     self.settings_manager.current.game_mode = self.video_widget.game_mode_enabled
+                    self.settings_manager.current.joystick_profile = self.video_widget.joystick_profile
                     self.settings_manager.current.joystick_x = self.video_widget.joystick_pos[0]
                     self.settings_manager.current.joystick_y = self.video_widget.joystick_pos[1]
+                    self.settings_manager.current.joystick_radius = self.video_widget.joystick_radius
+                    self.settings_manager.current.joystick_opacity = self.video_widget.joystick_opacity
+                    self.settings_manager.current.button_radius_scale = getattr(self.video_widget, 'button_radius_scale', 1.0)
+                    self.settings_manager.current.extra_keys_enabled = getattr(self.video_widget, 'extra_keys_enabled', True)
                 if hasattr(self, 'serial') and self.serial:
                     self.settings_manager.current.last_serial = self.serial
                     if ":" in self.serial:
@@ -2154,16 +2657,7 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
             except Exception:
                 pass
 
-        if hasattr(self, 'audio_thread') and self.audio_thread:
-            try:
-                self.audio_thread.stop()
-            except Exception:
-                pass
-        if hasattr(self, 'audio_player') and self.audio_player:
-            try:
-                self.audio_player.close()
-            except Exception:
-                pass
+        self._stop_audio_pipeline()
 
         if hasattr(self, 'video_thread'):
             try:

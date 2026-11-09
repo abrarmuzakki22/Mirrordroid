@@ -69,64 +69,80 @@ public class Server {
                     + " device=" + deviceName);
 
             // Create dual-mode server sockets: LocalSocket (for USB ADB forward) + Direct LAN TCP
-            DualServer videoServer = new DualServer(SOCKET_NAME_VIDEO, TCP_PORT_VIDEO);
-            DualServer controlServer = new DualServer(SOCKET_NAME_CONTROL, TCP_PORT_CONTROL);
+            DualServer videoServer = new DualServer(SOCKET_NAME_VIDEO, TCP_PORT_VIDEO, true);
+            DualServer controlServer = new DualServer(SOCKET_NAME_CONTROL, TCP_PORT_CONTROL, true);
+            DualServer audioServer = null;
 
+            // Create audio socket (always listen so client can toggle audio at any time)
+            try {
+                audioServer = new DualServer(SOCKET_NAME_AUDIO, TCP_PORT_AUDIO, true);
+                final DualServer finalAudioServer = audioServer;
+                Thread audioThread = new Thread(() -> {
+                    System.out.println("[MirrorDroid] Audio server listening on port " + TCP_PORT_AUDIO + " (LocalSocket + Direct LAN)...");
+                    while (true) {
+                        try (StreamConnection audioConn = finalAudioServer.accept(30000)) {
+                            if (audioConn != null) {
+                                System.out.println("[MirrorDroid] Audio client connected.");
+                                AudioEncoder audioEncoder = new AudioEncoder(
+                                        audioConn.getOutputStream(), audioCodecId, audioBitRate, audioDup, audioSource);
+                                audioEncoder.run();
+                            }
+                        } catch (Exception e) {
+                            System.err.println("[MirrorDroid] Audio connection cycle ended: " + e.getMessage());
+                        }
+                        try {
+                            Thread.sleep(300);
+                        } catch (InterruptedException ignored) {
+                            break;
+                        }
+                    }
+                }, "audio");
+                audioThread.setDaemon(true);
+                audioThread.start();
+            } catch (Exception e) {
+                System.err.println("[MirrorDroid] Could not start audio socket: " + e.getMessage());
+            }
+
+            final DualServer finalAudioServerForHook = audioServer;
             // Shutdown hook to guarantee immediate socket release on process termination
             Runtime.getRuntime().addShutdownHook(new Thread(() -> {
                 videoServer.close();
                 controlServer.close();
+                if (finalAudioServerForHook != null) {
+                    finalAudioServerForHook.close();
+                }
             }));
 
-            // Create audio socket if enabled
-            if (audioEnabled) {
+            // Wait for client to connect to the video socket (USB forward or Direct LAN)
+            StreamConnection videoConn = null;
+            long videoDeadline = System.currentTimeMillis() + 30000;
+            while (System.currentTimeMillis() < videoDeadline) {
+                System.out.println("[MirrorDroid] Waiting for video connection (USB or Direct LAN)...");
+                videoConn = videoServer.accept(Math.max(1000, videoDeadline - System.currentTimeMillis()));
+                if (videoConn == null) {
+                    continue;
+                }
+                System.out.println("[MirrorDroid] Video client connected.");
+
                 try {
-                    DualServer audioServer = new DualServer(SOCKET_NAME_AUDIO, TCP_PORT_AUDIO, true);
-                    Thread audioThread = new Thread(() -> {
-                        System.out.println("[MirrorDroid] Audio server listening on port " + TCP_PORT_AUDIO + " (LocalSocket + Direct LAN)...");
-                        while (true) {
-                            try (StreamConnection audioConn = audioServer.accept(30000)) {
-                                if (audioConn != null) {
-                                    System.out.println("[MirrorDroid] Audio client connected.");
-                                    AudioEncoder audioEncoder = new AudioEncoder(
-                                            audioConn.getOutputStream(), audioCodecId, audioBitRate, audioDup, audioSource);
-                                    audioEncoder.run();
-                                }
-                            } catch (Exception e) {
-                                System.err.println("[MirrorDroid] Audio connection cycle ended: " + e.getMessage());
-                            }
-                            try {
-                                Thread.sleep(300);
-                            } catch (InterruptedException ignored) {
-                                break;
-                            }
-                        }
-                    }, "audio");
-                    audioThread.setDaemon(true);
-                    audioThread.start();
-                } catch (Exception e) {
-                    System.err.println("[MirrorDroid] Could not start audio socket: " + e.getMessage());
+                    if (sendDummyByte) {
+                        videoConn.getOutputStream().write(0);
+                    }
+                    sendHandshake(videoConn.getOutputStream(), deviceName,
+                            width, height, codecId);
+                    System.out.println("[MirrorDroid] Handshake sent.");
+                    break;
+                } catch (IOException e) {
+                    System.out.println("[MirrorDroid] Client disconnected during handshake (" + e.getMessage() + "), waiting for reconnect...");
+                    try { videoConn.close(); } catch (Exception ignored) {}
+                    videoConn = null;
                 }
             }
 
-            // Wait for client to connect to the video socket (USB forward or Direct LAN)
-            System.out.println("[MirrorDroid] Waiting for video connection (USB or Direct LAN)...");
-            StreamConnection videoConn = videoServer.accept(25000);
             if (videoConn == null) {
-                System.err.println("[MirrorDroid] No video client connected within 25s, exiting.");
+                System.err.println("[MirrorDroid] No video client connected within 30s, exiting.");
                 System.exit(1);
             }
-            System.out.println("[MirrorDroid] Video client connected.");
-
-            if (sendDummyByte) {
-                // Some ADB versions need a dummy byte to signal readiness
-                videoConn.getOutputStream().write(0);
-            }
-
-            // Send handshake on the video socket
-            sendHandshake(videoConn.getOutputStream(), deviceName,
-                    width, height, codecId);
-            System.out.println("[MirrorDroid] Handshake sent.");
 
             // Wait for control connection (up to 4s, proceed without control if absent)
             Controller controller = null;

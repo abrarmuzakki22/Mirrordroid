@@ -5,6 +5,7 @@
 
 import logging
 import socket
+import sys
 import threading
 from typing import Callable, Optional, Tuple
 
@@ -42,6 +43,19 @@ from client.control import (
 from client.stream import ControlSocketReader
 
 logger = logging.getLogger("mirrordroid.control_manager")
+
+
+def is_windows_key_physically_down() -> bool:
+    """Detects whether Windows key (VK_LWIN/VK_RWIN) is physically held down on Windows OS."""
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            u32 = ctypes.windll.user32
+            if (u32.GetAsyncKeyState(0x5B) & 0x8000) or (u32.GetAsyncKeyState(0x5C) & 0x8000):
+                return True
+        except Exception:
+            pass
+    return False
 
 
 class ControlManager(QObject if PYSIDE_AVAILABLE else object):
@@ -196,6 +210,14 @@ class ControlManager(QObject if PYSIDE_AVAILABLE else object):
         Translates a Qt key press event into an Android keycode or text injection.
         """
         if not self.sender:
+            return
+
+        # Ignore standalone modifier keys (Shift, Ctrl, Meta, Alt, CapsLock)
+        if qt_key in (0x01000020, 0x01000021, 0x01000022, 0x01000023, 0x01000024):
+            return
+
+        # Ignore Windows key (Meta) combinations (e.g. Win+Shift+S Snipping Tool)
+        if bool(modifiers & 0x10000000) or qt_key == 0x01000022 or is_windows_key_physically_down():
             return
 
         ctrl_pressed = bool(modifiers & 0x04000000)

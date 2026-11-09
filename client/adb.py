@@ -553,11 +553,10 @@ class AdbManager:
             except Exception:
                 pass
 
-        if audio:
-            try:
-                self.shell(serial, "appops set com.android.shell RECORD_AUDIO allow")
-            except Exception:
-                pass
+        try:
+            self._run_adb(["-s", serial, "shell", "appops", "set", "com.android.shell", "RECORD_AUDIO", "allow"], timeout=3)
+        except Exception:
+            pass
         # Pass the classpath as a VM option: some vendor ROMs (e.g. Infinix X689B,
         # Android 11) ignore the CLASSPATH env var for app_process, which makes
         # the runtime abort with ClassNotFoundException before main() runs.
@@ -625,7 +624,15 @@ class AdbManager:
     def kill_server(self, serial: str):
         """Kills any running MirrorDroid server on the device."""
         try:
-            kill_cmd = "pkill -9 -f mirrordroid; pkill -9 -f com.mirrordroid; killall -9 app_process 2>/dev/null; true"
+            kill_cmd = (
+                "pkill -9 -f mirrordroid; "
+                "pkill -9 -f com.mirrordroid; "
+                "pkill -9 -f mirrordroid-server.jar; "
+                "killall -9 app_process 2>/dev/null; "
+                "killall -9 app_process64 2>/dev/null; "
+                "killall -9 app_process32 2>/dev/null; "
+                "true"
+            )
             self._run_adb(["-s", serial, "shell", kill_cmd], timeout=4)
         except (AdbError, subprocess.TimeoutExpired):
             pass

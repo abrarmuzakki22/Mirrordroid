@@ -381,9 +381,9 @@ QT_TO_ANDROID_KEY_MAP = {
     0x01000055: KEYCODE_MENU,         # Qt.Key_Menu
 
     # System & Media
-    0x01000020: KEYCODE_VOLUME_UP,    # Qt.Key_VolumeUp
-    0x01000022: KEYCODE_VOLUME_DOWN,  # Qt.Key_VolumeDown
-    0x01000021: KEYCODE_POWER,        # Qt.Key_PowerOff
+    0x01000072: KEYCODE_VOLUME_UP,    # Qt.Key_VolumeUp (0x01000072)
+    0x01000070: KEYCODE_VOLUME_DOWN,  # Qt.Key_VolumeDown (0x01000070)
+    0x01000071: 164,                  # Qt.Key_VolumeMute -> KEYCODE_VOLUME_MUTE (164)
 }
 
 
