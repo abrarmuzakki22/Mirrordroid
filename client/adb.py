@@ -728,7 +728,7 @@ class AdbManager:
             logger.warning(f"Initial forward on port {local_port} failed ({e}), attempting recovery...")
             if local_port > 0:
                 try:
-                    self._run_adb(["forward", "--remove-all"], timeout=3)
+                    self._run_adb(["-s", serial, "forward", "--remove", f"tcp:{local_port}"], timeout=3)
                 except Exception:
                     pass
                 time.sleep(0.3)

@@ -956,6 +956,12 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         self._init_video_pipeline()
         self._init_audio_pipeline()
 
+        try:
+            from client.session import register_window
+            register_window(self)
+        except Exception:
+            pass
+
         self._screen_power_off = False
         self._stay_awake_applied = False
         if self.settings_manager.current.stay_awake and self.serial and self.adb:
@@ -1648,11 +1654,217 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
                 logger.error(f"Failed to expand notifications: {e}")
 
     def _open_device_picker(self):
-        """Opens the Stitch-styled Device Connection Manager."""
+        """Opens the Device Connection Manager for switching devices or launching dual screens."""
         if hasattr(self, 'adb') and self.adb:
             from client.ui.device_picker import DevicePicker
-            picker = DevicePicker(self.adb, parent=self)
-            picker.exec()
+            picker = DevicePicker(self.adb, parent=self, current_serial=self.serial)
+            if picker.exec() == DevicePicker.DialogCode.Accepted:
+                if picker.is_dual_screen_requested and picker.selected_device:
+                    self._launch_dual_screen(picker.selected_device.serial)
+                elif picker.is_open_all_requested:
+                    for dev in getattr(picker, 'all_ready_devices', []):
+                        if dev.serial != self.serial:
+                            self._launch_dual_screen(dev.serial)
+                elif picker.selected_device:
+                    if picker.selected_device.serial == self.serial:
+                        self.status_bar.showMessage(f"Device {self.serial} sudah aktif di layar ini.", 3000)
+                    else:
+                        self._switch_device(picker.selected_device.serial)
+
+    def _switch_device(self, new_serial: str):
+        """Seamlessly switches the current window to another connected Android device."""
+        logger.info(f"Switching device from {self.serial} to {new_serial}...")
+        self.status_bar.showMessage(f"Sedang beralih ke {new_serial}...", 0)
+        if hasattr(self, 'video_widget') and hasattr(self.video_widget, 'show_connecting'):
+            self.video_widget.show_connecting("Beralih Device...", f"Menghubungkan ke {new_serial}")
+
+        # Finalize screen recorder if recording
+        if getattr(self, '_recording', False) and getattr(self, '_recorder', None):
+            try:
+                self._recorder.stop()
+                self._recorder = None
+                self._recording = False
+                self.record_btn.setStyleSheet("")
+            except Exception:
+                pass
+
+        # Stop old device pipelines cleanly
+        self._stop_audio_pipeline()
+
+        if getattr(self, '_screen_power_off', False):
+            self._sync_adb_screen_power(2)
+            self._screen_power_off = False
+
+        if hasattr(self, 'video_thread') and self.video_thread:
+            try:
+                self.video_thread.stop()
+            except Exception:
+                pass
+
+        if hasattr(self, 'decoder') and self.decoder:
+            try:
+                self.decoder.close()
+            except Exception:
+                pass
+
+        if hasattr(self, 'controller') and self.controller:
+            try:
+                self.controller.close()
+            except Exception:
+                pass
+            self.controller = None
+
+        if hasattr(self, 'reader') and self.reader:
+            try:
+                self.reader.close()
+            except Exception:
+                pass
+            self.reader = None
+
+        if hasattr(self, 'audio_reader') and self.audio_reader:
+            try:
+                self.audio_reader.close()
+            except Exception:
+                pass
+            self.audio_reader = None
+
+        old_serial = self.serial
+        if old_serial:
+            try:
+                self.adb.kill_server(old_serial)
+                self.adb.remove_all_forwards(old_serial)
+            except Exception:
+                pass
+
+        def worker():
+            try:
+                from client.session import start_device_session
+                s = self.settings_manager.current
+                res = start_device_session(
+                    serial=new_serial,
+                    adb=self.adb,
+                    max_size=s.max_size,
+                    bit_rate=s.bit_rate,
+                    max_fps=s.max_fps,
+                    no_control=False,
+                    audio_enabled=s.audio_enabled,
+                    audio_dup=s.audio_dup,
+                    audio_source=s.audio_source,
+                    timeout=10.0
+                )
+                QTimer.singleShot(0, lambda: self._on_switch_device_success(res))
+            except Exception as e:
+                err_msg = str(e)
+                logger.error(f"Failed to switch to {new_serial}: {err_msg}", exc_info=True)
+                QTimer.singleShot(0, lambda: self._on_switch_device_failed(new_serial, err_msg))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_switch_device_success(self, res):
+        self.serial = res.serial
+        self._device_name = res.device_name
+        self.handshake = res.handshake
+        self.reader = res.reader
+        self.controller = res.controller
+        self.audio_reader = res.audio_reader
+        self.audio_handshake = res.audio_handshake
+        self.decoder = H264Decoder()
+
+        self.setWindowTitle(f"MirrorDroid Ultra — {res.device_name} ({res.serial})")
+        if hasattr(self, 'device_chip_label') and self.device_chip_label:
+            self.device_chip_label.setText(res.device_name)
+            self.device_chip_label.setToolTip(f"Connected: {res.device_name}\nSerial: {res.serial}\nResolution: {res.handshake.width}x{res.handshake.height}")
+        if hasattr(self, 'device_conn_label') and self.device_conn_label:
+            conn_type = "Wi-Fi 5GHz" if res.serial and ":" in str(res.serial) else "USB Cable"
+            self.device_conn_label.setText(conn_type)
+        if hasattr(self, 'device_mode_badge') and self.device_mode_badge:
+            conn_badge = "LAN" if res.serial and ":" in str(res.serial) else "USB"
+            self.device_mode_badge.setText(conn_badge)
+
+        self.video_widget.control_manager = self.controller
+        self.video_widget.set_device_dimensions(res.handshake.width, res.handshake.height)
+
+        self._init_video_pipeline()
+        self._init_audio_pipeline()
+
+        if hasattr(self, 'settings_manager'):
+            self.settings_manager.current.last_serial = res.serial
+            if ":" in res.serial:
+                self.settings_manager.current.last_wifi_ip = res.serial
+            self.settings_manager.save()
+
+        self.status_bar.showMessage(f"✔ Berhasil beralih ke {res.device_name} ({res.serial})", 5000)
+        logger.info(f"Switched device successfully to {res.serial}")
+
+    def _on_switch_device_failed(self, target_serial: str, err_msg: str):
+        self.status_bar.showMessage(f"❌ Gagal beralih ke {target_serial}: {err_msg[:60]}", 6000)
+        if hasattr(self, 'video_widget') and hasattr(self.video_widget, 'show_disconnected'):
+            self.video_widget.show_disconnected(f"Gagal Beralih ke {target_serial}", err_msg)
+        QMessageBox.warning(self, "Gagal Beralih Device", f"Tidak dapat terhubung ke {target_serial}:\n\n{err_msg}")
+
+    def _launch_dual_screen(self, target_serial: str):
+        """Launches a second MirrorDroid window for target_serial to run dual screens simultaneously."""
+        from client.session import ACTIVE_WINDOWS
+        # Check if already open
+        for w in list(ACTIVE_WINDOWS):
+            if getattr(w, 'serial', None) == target_serial and getattr(w, 'isVisible', lambda: False)():
+                w.activateWindow()
+                w.raise_()
+                self.status_bar.showMessage(f"Layar untuk {target_serial} sudah aktif di jendela lain.", 3000)
+                return
+
+        self.status_bar.showMessage(f"Membuka layar baru untuk {target_serial}...", 3000)
+
+        def worker():
+            try:
+                from client.session import start_device_session
+                s = self.settings_manager.current
+                res = start_device_session(
+                    serial=target_serial,
+                    adb=self.adb,
+                    max_size=s.max_size,
+                    bit_rate=s.bit_rate,
+                    max_fps=s.max_fps,
+                    no_control=False,
+                    audio_enabled=s.audio_enabled,
+                    audio_dup=s.audio_dup,
+                    audio_source=s.audio_source,
+                    timeout=10.0
+                )
+                QTimer.singleShot(0, lambda: self._on_dual_screen_ready(res))
+            except Exception as e:
+                err_msg = str(e)
+                logger.error(f"Failed to launch dual screen for {target_serial}: {err_msg}", exc_info=True)
+                QTimer.singleShot(0, lambda: QMessageBox.warning(self, "Dual Screen Error", f"Gagal membuka layar kedua ({target_serial}):\n\n{err_msg}"))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_dual_screen_ready(self, res):
+        from client.session import register_window
+        new_win = MainWindow(
+            handshake=res.handshake,
+            reader=res.reader,
+            controller=res.controller,
+            audio_reader=res.audio_reader,
+            audio_handshake=res.audio_handshake,
+            serial=res.serial,
+            adb=self.adb,
+        )
+        register_window(new_win)
+
+        # Smart multi-window positioning side-by-side
+        curr_geom = self.geometry()
+        screen_geom = QApplication.primaryScreen().availableGeometry() if QApplication.primaryScreen() else None
+        new_x = curr_geom.x() + curr_geom.width() + 16
+        new_y = curr_geom.y()
+        if screen_geom and (new_x + curr_geom.width() > screen_geom.right()):
+            new_x = max(10, curr_geom.x() + 40)
+            new_y = max(10, curr_geom.y() + 40)
+
+        new_win.setGeometry(new_x, new_y, curr_geom.width(), curr_geom.height())
+        new_win.show()
+        new_win.raise_()
+        self.status_bar.showMessage(f"❐ Dual screen aktif: {res.device_name} terbuka di jendela baru!", 5000)
 
     def _init_video_pipeline(self):
         self.decoder.initialize()
@@ -2777,6 +2989,14 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
             except Exception:
                 pass
 
+        try:
+            from client.session import unregister_window, ACTIVE_WINDOWS
+            unregister_window(self)
+            remaining = [w for w in ACTIVE_WINDOWS if w is not self and getattr(w, 'isVisible', lambda: False)()]
+        except Exception:
+            remaining = []
+
         logger.info("MainWindow cleanup complete.")
         super().closeEvent(event)
-        QApplication.quit()
+        if not remaining:
+            QApplication.quit()

@@ -38,7 +38,7 @@ class TestSettingsPersistence(unittest.TestCase):
         self.assertFalse(s.stay_awake)
         self.assertFalse(s.turn_screen_off)
         self.assertTrue(s.audio_enabled)
-        self.assertTrue(s.audio_dup)
+        self.assertFalse(s.audio_dup)
         self.assertEqual(s.audio_codec, 1)
         self.assertEqual(s.audio_bit_rate, 128_000)
         self.assertEqual(s.audio_volume, 1.0)

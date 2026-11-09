@@ -39,6 +39,7 @@ if sys.platform == "win32":
 
 from client.adb import AdbError, AdbManager, DeviceState
 from client.control import ControlSender
+from client.session import allocate_device_ports, register_window
 from client.stream import VideoStreamReader
 from client.ui import DevicePicker, MainWindow
 from client.usb_repair import repair_adb_usb
@@ -321,6 +322,7 @@ def main():
         adb.start_server()
 
         # Step 2: Device selection
+        extra_serials = []
         if not serial:
             devices = adb.list_devices(auto_recover=True)
             ready_devices = [d for d in devices if d.state == DeviceState.DEVICE]
@@ -335,11 +337,18 @@ def main():
                     sys.exit(0)
                 if picker.is_demo_requested:
                     run_demo()
-                if not picker.selected_device:
+                if picker.is_open_all_requested and getattr(picker, 'all_ready_devices', None):
+                    serial = picker.all_ready_devices[0].serial
+                    extra_serials = [d.serial for d in picker.all_ready_devices[1:]]
+                    print(f"[2/5] Dual screen: launching {serial} and {len(extra_serials)} other device(s)")
+                elif picker.selected_device:
+                    serial = picker.selected_device.serial
+                    if picker.is_dual_screen_requested and getattr(picker, 'all_ready_devices', None):
+                        extra_serials = [d.serial for d in picker.all_ready_devices if d.serial != serial][:1]
+                    print(f"[2/5] Selected device from picker: {serial}")
+                else:
                     print("No device selected. Exiting.")
                     sys.exit(0)
-                serial = picker.selected_device.serial
-                print(f"[2/5] Selected device from picker: {serial}")
 
         # Sync audio preferences from settings manager
         audio_enabled = not args.no_audio and (args.audio or settings_mgr.current.audio_enabled)
@@ -381,32 +390,34 @@ def main():
                 is_wifi_device = ":" in serial or (device and device.is_wifi)
                 target_ip = serial.split(":")[0] if is_wifi_device else None
 
+                video_port_alloc, control_port_alloc, audio_port_alloc = allocate_device_ports(serial, adb)
+
                 try:
-                    actual_video_port = adb.forward(serial, VIDEO_LOCAL_PORT, adb.SOCKET_NAME_VIDEO)
+                    actual_video_port = adb.forward(serial, video_port_alloc, adb.SOCKET_NAME_VIDEO)
                 except Exception as fe:
                     if is_wifi_device:
                         logger.warning(f"ADB video forward skipped on Wi-Fi ({fe}), relying on Direct LAN")
-                        actual_video_port = VIDEO_LOCAL_PORT
+                        actual_video_port = video_port_alloc
                     else:
                         raise
 
                 actual_control_port = None
                 if not args.no_control:
                     try:
-                        actual_control_port = adb.forward(serial, CONTROL_LOCAL_PORT, adb.SOCKET_NAME_CONTROL)
+                        actual_control_port = adb.forward(serial, control_port_alloc, adb.SOCKET_NAME_CONTROL)
                     except Exception as fe:
                         if is_wifi_device:
                             logger.warning(f"ADB control forward skipped on Wi-Fi ({fe}), relying on Direct LAN")
-                            actual_control_port = CONTROL_LOCAL_PORT
+                            actual_control_port = control_port_alloc
                         else:
                             raise
 
                 actual_audio_port = None
                 try:
-                    actual_audio_port = adb.forward(serial, AUDIO_LOCAL_PORT, adb.SOCKET_NAME_AUDIO)
+                    actual_audio_port = adb.forward(serial, audio_port_alloc, adb.SOCKET_NAME_AUDIO)
                 except Exception as fe:
                     if is_wifi_device:
-                        logger.info(f"ADB audio forward skipped on Wi-Fi ({fe}), relying on Direct LAN port {AUDIO_LOCAL_PORT}")
+                        logger.info(f"ADB audio forward skipped on Wi-Fi ({fe}), relying on Direct LAN port {audio_port_alloc}")
                         actual_audio_port = None
                     else:
                         logger.warning(f"ADB audio forward failed: {fe}")
@@ -684,6 +695,11 @@ def main():
             adb=adb,
         )
         window.show()
+
+        if 'extra_serials' in locals() and extra_serials:
+            from PySide6.QtCore import QTimer
+            for extra_s in extra_serials:
+                QTimer.singleShot(1200, lambda s=extra_s: window._launch_dual_screen(s))
 
         sys.exit(app.exec())
 

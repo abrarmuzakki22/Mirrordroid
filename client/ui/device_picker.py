@@ -174,15 +174,19 @@ class DevicePicker(QDialog if PYSIDE_AVAILABLE else object):
     or connect to a Wi-Fi device by IP:port.
     """
 
-    def __init__(self, adb_manager: AdbManager, parent=None):
+    def __init__(self, adb_manager: AdbManager, parent=None, current_serial: Optional[str] = None):
         if not PYSIDE_AVAILABLE:
             raise RuntimeError("PySide6 is required for DevicePicker")
         super().__init__(parent)
         self.adb = adb_manager
+        self.current_serial = current_serial
         self.settings_manager = SettingsManager()
         self.selected_device: Optional[AdbDevice] = None
         self._devices: List[AdbDevice] = []
+        self.all_ready_devices: List[AdbDevice] = []
         self.is_demo_requested: bool = False
+        self.is_dual_screen_requested: bool = False
+        self.is_open_all_requested: bool = False
 
         self.setWindowTitle("MirrorDroid - Select Device")
         self.setMinimumSize(640, 580)
@@ -402,15 +406,34 @@ class DevicePicker(QDialog if PYSIDE_AVAILABLE else object):
         self.demo_btn = QPushButton("▶  Demo mode")
         self.demo_btn.setToolTip("Test MirrorDroid with a simulated live video feed without a device")
         self.demo_btn.clicked.connect(self._on_demo_clicked)
+
+        self.dual_all_btn = QPushButton("❐  Buka Semua (Dual Screen)")
+        self.dual_all_btn.setObjectName("secondary")
+        self.dual_all_btn.setToolTip("Buka semua device yang terhubung sekaligus di jendela terpisah")
+        self.dual_all_btn.setVisible(False)
+        self.dual_all_btn.clicked.connect(self._on_dual_all_clicked)
+
+        self.dual_screen_btn = QPushButton("❐  Buka Layar Baru")
+        self.dual_screen_btn.setObjectName("secondary")
+        self.dual_screen_btn.setToolTip("Buka device yang dipilih di jendela baru terpisah (jalankan 2 layar sekaligus)")
+        self.dual_screen_btn.setEnabled(False)
+        self.dual_screen_btn.clicked.connect(self._on_dual_screen_clicked)
+
         self.cancel_btn = QPushButton("Cancel")
         self.cancel_btn.clicked.connect(self.reject)
-        self.connect_btn = QPushButton("Connect device")
+
+        connect_text = "✔ Beralih Device" if self.current_serial else "Connect device"
+        self.connect_btn = QPushButton(connect_text)
         self.connect_btn.setObjectName("primary")
+        self.connect_btn.setToolTip("Tampilkan dan kendalikan device ini di layar ini")
         self.connect_btn.setEnabled(False)
         self.connect_btn.clicked.connect(self._on_connect_clicked)
+
         actions.addWidget(self.remote_pc_btn)
         actions.addWidget(self.demo_btn)
         actions.addStretch(1)
+        actions.addWidget(self.dual_all_btn)
+        actions.addWidget(self.dual_screen_btn)
         actions.addWidget(self.cancel_btn)
         actions.addWidget(self.connect_btn)
         root.addLayout(actions)
@@ -437,8 +460,17 @@ class DevicePicker(QDialog if PYSIDE_AVAILABLE else object):
         self.list_widget.clear()
         self.selected_device = None
         self.connect_btn.setEnabled(False)
+        self.dual_screen_btn.setEnabled(False)
         self.usb_count_label.setText(f"{len(self._devices)} detected")
         self.usb_tab_btn.setText(f"▣   USB cable  ·  {len(self._devices)}\n      Detect connected devices")
+
+        ready_devices = [d for d in self._devices if d.state == DeviceState.DEVICE or getattr(d.state, 'value', '') == 'device']
+        self.all_ready_devices = ready_devices
+        if len(ready_devices) >= 2:
+            self.dual_all_btn.setVisible(True)
+            self.dual_all_btn.setText(f"❐ Buka {len(ready_devices)} Layar Sekaligus")
+        else:
+            self.dual_all_btn.setVisible(False)
 
         if not self._devices:
             item = QListWidgetItem("No USB devices found\n\nConnect your phone with USB debugging enabled, then refresh the device list.")
@@ -453,8 +485,9 @@ class DevicePicker(QDialog if PYSIDE_AVAILABLE else object):
             model_info = f" • {dev.model}" if dev.model else ""
             status_str = dev.state.value if hasattr(dev.state, 'value') else str(dev.state)
             status_text = f"[{status_str.upper()}]"
+            active_badge = " ★ [AKTIF DI LAYAR INI]" if (self.current_serial and dev.serial == self.current_serial) else ""
 
-            display_text = f"{icon}{dev.serial}{model_info}\n  Status: {status_text} | Connection: {conn_type}"
+            display_text = f"{icon}{dev.serial}{model_info}{active_badge}\n  Status: {status_text} | Connection: {conn_type}"
             item = QListWidgetItem(display_text)
             item.setData(Qt.ItemDataRole.UserRole, dev)
 
@@ -470,8 +503,19 @@ class DevicePicker(QDialog if PYSIDE_AVAILABLE else object):
 
     def _update_selected_device(self, dev: Optional[AdbDevice]):
         self.selected_device = dev
-        if dev and (dev.state == DeviceState.DEVICE or getattr(dev.state, 'value', '') == "device"):
-            self.connect_btn.setEnabled(True)
+        is_ready = bool(dev and (dev.state == DeviceState.DEVICE or getattr(dev.state, 'value', '') == "device"))
+        self.connect_btn.setEnabled(is_ready)
+        self.dual_screen_btn.setEnabled(is_ready)
+
+        if is_ready and dev:
+            if self.current_serial and dev.serial == self.current_serial:
+                self.connect_btn.setText("✔ Device Ini Sedang Aktif")
+                self.connect_btn.setEnabled(False)
+            elif self.current_serial:
+                self.connect_btn.setText("✔ Beralih ke Device Ini")
+            else:
+                self.connect_btn.setText("✔ Hubungkan Device")
+
             if ":" in dev.serial:
                 self.settings_manager.current.last_wifi_ip = dev.serial
                 self.settings_manager.save()
@@ -487,6 +531,7 @@ class DevicePicker(QDialog if PYSIDE_AVAILABLE else object):
         else:
             self.selected_device = None
             self.connect_btn.setEnabled(False)
+            self.dual_screen_btn.setEnabled(False)
             self.switch_wifi_btn.setText("📶 Switch to Wireless")
             self.switch_wifi_btn.setEnabled(False)
 
@@ -587,6 +632,16 @@ class DevicePicker(QDialog if PYSIDE_AVAILABLE else object):
 
     def _on_connect_clicked(self):
         if self.selected_device:
+            self.accept()
+
+    def _on_dual_screen_clicked(self):
+        if self.selected_device:
+            self.is_dual_screen_requested = True
+            self.accept()
+
+    def _on_dual_all_clicked(self):
+        if self.all_ready_devices:
+            self.is_open_all_requested = True
             self.accept()
 
     def _on_demo_clicked(self):
