@@ -15,7 +15,8 @@ out*.txt
 live_probe.h264
 MirrorDroid.exe
 MirrorDroidMobile.apk
-mirrordroid-server.jar
+/mirrordroid-server.jar
+!server/mirrordroid-server.jar
 *.lnk
 .env
 .env.*

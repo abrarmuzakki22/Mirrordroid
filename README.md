@@ -1,328 +1,252 @@
-# MirrorDroid 🚀
+# MirrorDroid Ultra 🚀
 
-**Ultra-low latency Android screen mirroring, audio streaming, and desktop control without root.**
+<p align="center">
+  <img src="resources/icon.ico" width="100" height="100" alt="MirrorDroid Logo">
+</p>
 
-MirrorDroid displays your Android device's screen on your desktop in real-time, streams device audio with low latency, and lets you control your phone seamlessly with mouse and keyboard. Works over USB and Wi-Fi, requires **no root**, and needs no permanent application installed on the phone.
+<p align="center">
+  <b>Ultra-low latency Android screen mirroring, desktop control, and audio streaming workstation.</b><br>
+  <i>Real-time 60+ FPS video, direct Wi-Fi LAN streaming, dual-screen multi-device mirroring, on-screen visual game keymapper, and screen recording without root.</i>
+</p>
 
----
-
-## ✨ Features
-
-- **⚡ Real-Time Video Mirroring**: Ultra-low latency (< 100 ms) H.264 video streaming at 60+ FPS via device hardware `MediaCodec` and desktop PyAV decoding.
-- **🔊 Low-Latency Audio Mirroring**: Android 10+ internal audio capture (`AudioPlaybackCaptureConfiguration`) with Opus compression (48 kHz stereo) and smooth playback via `PySide6.QtMultimedia.QAudioSink`.
-- **⏱️ Live A/V Synchronization**: Real-time PTS tracking calculating skew delta ($\Delta t = v_{\text{pts}} - a_{\text{pts}}$) displayed continuously in the HUD and status bar.
-- **🖱️ Full Mouse & Touch Control**:
-  - Left-click & drag: Tap, swipe, fling, and drag-and-drop.
-  - Right-click / `Esc`: Android Back button.
-  - Middle-click: Android Home button.
-  - Mouse wheel: Vertical scrolling.
-  - `Ctrl + Mouse wheel`: Multi-touch pinch-to-zoom simulation.
-- **⌨️ Keyboard & Hotkeys**: Direct Unicode text injection, special navigation keys (Home, Back, Recents, Power, Volume, Screen Rotate), and customizable shortcuts.
-- **📋 Bidirectional Clipboard Sync**: Seamlessly sync clipboard text from PC to phone (`Ctrl+V`) and from phone to PC (`Ctrl+Shift+C` and automatic broadcast).
-- **🎛️ Settings & Preferences**: Persistent configuration via `QSettings` (bitrate, framerate, resolution, audio codec, window geometry, and device stay-awake mode).
-- **📶 Wireless & USB**: Seamless operation over standard USB debugging or one-click wireless ADB (`adb tcpip 5555`).
-- **🛡️ Clean & Non-Invasive**: Runs via `app_process` with shell permissions (`android.permission.INJECT_EVENTS`, `RETRIEVE_WINDOW_INFO`). No root or permanent APK install required.
+<p align="center">
+  <img src="https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue?logo=python" alt="Python">
+  <img src="https://img.shields.io/badge/GUI-PySide6%20%2F%20Qt-green?logo=qt" alt="PySide6">
+  <img src="https://img.shields.io/badge/Android-5.0%20to%2016%2B-brightgreen?logo=android" alt="Android">
+  <img src="https://img.shields.io/badge/Latency-%3C%2030ms-orange" alt="Latency">
+  <img src="https://img.shields.io/badge/Root-Not%20Required-success" alt="No Root">
+  <img src="https://img.shields.io/badge/License-Apache%202.0-blue" alt="License">
+</p>
 
 ---
 
-## 🏗️ Architecture
+## 🌟 Apa itu MirrorDroid? (Overview)
+
+**MirrorDroid Ultra** adalah aplikasi desktop modern berperforma tinggi untuk memproyeksikan layar perangkat Android ke PC Windows secara real-time, mentransmisikan audio internal, dan mengendalikan perangkat secara penuh menggunakan keyboard dan mouse.
+
+Aplikasi ini menggunakan teknologi native Android `MediaCodec` berbasis hardware encoder (H.264/H.265) dan dekoder hardware PyAV pada sisi client desktop, menghasilkan latensi ultra-rendah (**< 30 ms** via USB dan **< 50 ms** via Wi-Fi 5GHz).
+
+MirrorDroid berjalan langsung melalui shell Android (`app_process`) dengan izin `android.permission.INJECT_EVENTS`. **Tidak memerlukan root** dan **tidak menginstal aplikasi permanen** (bloatware) di ponsel Anda.
+
+---
+
+## 🏆 Kelebihan MirrorDroid Dibandingkan Aplikasi Lain
+
+| Fitur / Kemampuan | **MirrorDroid Ultra** | **scrcpy** | **Vysor** | **ApowerMirror** |
+| :--- | :---: | :---: | :---: | :---: |
+| **Harga & Lisensi** | **100% Gratis & Open Source** | Gratis & Open Source | Berbayar ($2.50/bln) | Berbayar ($19.95/bln) |
+| **Antarmuka (GUI)** | **Cyberpunk Glassmorphism UI Bawaan** | Command-line (Perlu wrapper terpisah) | Web / Electron GUI | Proprietary GUI |
+| **Multi-Device / Dual Screen** | **Buka Banyak Layar Sekaligus (Multi-Window)** | Perlu multi-terminal CLI manual | Berbayar / Terbatas | Terbatas |
+| **Beralih Device (Switching)** | **Instan 1-Klik Bebas Freeze** | Restart terminal manual | Lambat | Perlu disconnect manual |
+| **Game Controls & Keymapper** | **Editor Visual On-Screen + WASD Analog** | Konfigurasi teks / Script | Terbatas di Pro | Terbatas di VIP |
+| **Screen Recording + Audio** | **MP4 Terintegrasi (Video + Audio Internal)** | CLI command manual | Fitur Pro | Watermark di versi Free |
+| **Audio Internal (Android 10+)** | **Opus 48 kHz Stereo + Live A/V Sync HUD** | Ya (sejak v2.0) | Fitur Pro | Sering delay / pecah |
+| **Direct Wi-Fi LAN 5GHz** | **DualServer (TCP LAN + ADB Tunnel)** | ADB TCP tunnel saja | Lambat di Free | Cloud / Akun login |
+| **Mode Layar Mati (Power Saver)** | **Otomatis & Kompatibel Android 12–16** | Command line flag | Terbatas | Tidak tersedia |
+| **Tanpa Akun / Tanpa Iklan** | **Ya (Privasi 100% Lokal & Offline)** | Ya | Banyak iklan di Free | Perlu login akun |
+
+### 🚀 Keunggulan Utama MirrorDroid:
+1. **Integrated Modern GUI**: Dilengkapi status telemetry langsung (FPS riil, latensi milidetik, A/V skew sync chip, device badge, navigation bar cepat).
+2. **True Multi-Screen Concurrency**: Buka 2, 3, atau lebih ponsel Android secara bersamaan di layar laptop Anda dengan isolasi port otomatis (`27183`, `27193`, `27203`, dst.).
+3. **Visual On-Screen Keymapper Studio**: Atur posisi tombol analog WASD dan tombol aksi game (Mobile Legends, PUBG, Free Fire, Roblox, Genshin Impact) langsung di atas layar game secara drag-and-drop.
+4. **Direct Wi-Fi LAN**: Server Android membuka socket TCP langsung di jaringan lokal sehingga streaming nirkabel 5GHz tidak terbebani overhead ADB tunnel.
+5. **Portable & Ringan**: Tersedia versi executable mandiri (`MirrorDroid.exe`) yang siap dijalankan dengan sekali klik tanpa perlu install Python maupun Java.
+
+---
+
+## ✨ Fitur-Fitur Lengkap (Features)
+
+### ⚡ 1. Video Mirroring Ultra-Rendah Latensi
+- Streaming resolusi native hingga **Full HD / 2K** dengan frame rate **60 FPS hingga 120 FPS**.
+- Menggunakan encoder hardware native `MediaCodec` di Android dan dekoder `PyAV` (FFmpeg) pada PC.
+- Rotasi otomatis responsif saat orientasi layar berganti dari Portrait ke Landscape.
+
+### 🔊 2. Transmisi Audio Internal (Android 10+)
+- Menangkap audio sistem perangkat Android menggunakan `AudioPlaybackCaptureConfiguration`.
+- Kompresi audio **Opus 48.000 Hz Stereo** dengan transmisi socket terpisah.
+- Pemutaran audio mulus dengan `QAudioSink` pada PC dan pemantauan sinkronisasi audio-video (A/V Skew) secara riil.
+
+### ❐ 3. Multi-Device & Dual Screen Workspace
+- **Beralih Device Cepat**: Berpindah antar ponsel yang terhubung hanya dengan satu klik pada menu *Devices*.
+- **Buka di Layar Baru (Dual Screen)**: Jalankan 2 layar ponsel berdampingan di jendela terpisah.
+- **Buka Semua Layar Sekaligus**: Buka semua perangkat yang terdeteksi secara paralel dengan port independen tanpa tabrakan.
+
+### 🎮 4. Mode Game & On-Screen Keymapper Editor
+- **Analog WASD Halus**: Navigasi joystick analog bebas getar/jitter untuk game aksi dan MOBA.
+- **Mode Atur Tombol (Visual Editor)**: Klik *"Atur Tombol"* untuk menggeser posisi joystick dan tombol aksi langsung di layar.
+- **Kustomisasi Profil**: Simpan tata letak tombol per-game dan atur tingkat transparansi (opacity) overlay tombol.
+
+### 📹 5. Perekam Layar (Screen Recorder) MP4
+- Rekam layar ponsel beserta audio internal langsung ke format MP4 berkualitas tinggi.
+- Video hasil rekaman tersimpan otomatis di folder `video/Mirrordroid`.
+- Dilengkapi tombol cepat untuk membuka folder rekaman secara langsung.
+
+### 🌙 6. Mode Layar Mati (Power Saver Mode)
+- Matikan layar fisik ponsel saat mirroring tetap aktif di layar laptop (`cmd display power-off 0` & `setScreenPowerMode(0)`).
+- Menghindari panas berlebih (overheat), menghemat daya baterai, dan mencegah *burn-in* pada panel OLED/AMOLED.
+
+### 📋 7. Sinkronisasi Clipboard Dua Arah
+- Salin teks di PC lalu tempel ke HP dengan `Ctrl + V`.
+- Salin teks di HP lalu otomatis tersinkronisasi ke clipboard PC (`Ctrl + Shift + C`).
+
+### 🖱️ 8. Kontrol Mouse & Touch Gesture Lengkap
+- Klik & geser mouse: Simulasi tap, swipe, dan fling.
+- Klik kanan atau tombol `Esc`: Tombol Back Android.
+- Klik tengah: Tombol Home Android.
+- Scroll mouse: Gulir layar ke atas / bawah.
+- `Ctrl + Scroll Mouse`: Simulasi cubit untuk zoom (*Pinch-to-Zoom*).
+
+---
+
+## 🏗️ Arsitektur Sistem (System Architecture)
 
 ```mermaid
-flowchart LR
-    subgraph Android Device [Android Device via app_process]
-        SC[SurfaceControl VirtualDisplay] --> VE[MediaCodec H.264 Encoder]
-        AP[AudioPlaybackCapture] --> AE[MediaCodec Opus Encoder]
-        IM[InputManager / IWindowManager] <-- CM[Controller Input Injection]
-        CB[IClipboard Service] <--> CBS[Clipboard Sync]
+flowchart TD
+    subgraph HP ["Perangkat Android (via app_process)"]
+        SC["SurfaceControl / VirtualDisplay"] --> VE["MediaCodec H.264/H.265"]
+        AP["AudioPlaybackCapture"] --> AE["MediaCodec Opus"]
+        IM["InputManager Injection"] <-- CM["ControlManager"]
+        CB["IClipboard Service"] <--> CBS["Clipboard Handler"]
 
-        VE --> VSock[Abstract Socket :mirrordroid]
-        AE --> ASock[Abstract Socket :mirrordroid_audio]
-        CM <-- CSock[Abstract Socket :mirrordroid_control]
-        CBS <--> CSock
+        VE --> VS["DualServer Video (:27183 / mirrordroid)"]
+        AE --> AS["DualServer Audio (:27185 / mirrordroid_audio)"]
+        CM <-- CS["DualServer Control (:27184 / mirrordroid_control)"]
     end
 
-    subgraph Host Client [MirrorDroid Desktop App]
-        VSock -. ADB Forward 27183 .-> VDec[PyAV H.264 Decoder]
-        ASock -. ADB Forward 27185 .-> ADec[PyAV Opus Decoder + QAudioSink]
-        CSock .- ADB Forward 27184 .-. Ctrl[ControlManager & Input Bridge]
+    subgraph PC ["Aplikasi Desktop MirrorDroid Ultra"]
+        VS -. Direct LAN / ADB Forward .-> VDec["PyAV Video Decoder"]
+        AS -. Direct LAN / ADB Forward .-> ADec["PyAV Opus + QAudioSink"]
+        CS .- Direct LAN / ADB Forward .-. Ctrl["Input & Touch Controller"]
 
-        VDec --> UI[PySide6 Live OpenGL Viewport]
-        ADec --> SPK[Desktop Audio Output]
+        VDec --> UI["OpenGL Render Viewport + Game Keymapper"]
+        ADec --> SPK["Speaker / Headset PC"]
         UI --> Ctrl
+        UI --> REC["MP4 Recorder (video/Mirrordroid)"]
     end
 ```
 
 ---
 
-## 🚀 Quick Start & Run Commands
+## 🚀 Panduan Memulai & Menjalankan (Getting Started)
 
-### Prerequisites
-- **Python 3.10+** (Python 3.10, 3.11, 3.12, 3.13, and 3.14 supported)
-- **Java 17+** (to compile the Android server JAR)
-- **Android SDK** (`platforms;android-34` and `build-tools;34.0.0+`) or use our automated python builder
-- Android device running Android 5.0+ (Lollipop) with **USB Debugging** enabled (Android 10+ required for internal audio capture)
+### Persyaratan Sistem
+- **PC**: Windows 10 / 11 (64-bit)
+- **HP**: Android 5.0 ke atas (Android 10+ untuk audio internal) dengan **USB Debugging** aktif.
+- **Koneksi**: Kabel data USB atau jaringan Wi-Fi lokal yang sama.
 
-### 1. Clone & Install Dependencies
+---
+
+### Cara 1: Menggunakan Executable Siap Pakai (Rekomendasi)
+Anda **tidak perlu** menginstal Python atau Java!
+1. Buka folder `dist/MirrorDroid/`.
+2. Jalankan **`MirrorDroid.exe`** (atau klik shortcut `MirrorDroid.lnk` / `Launch_MirrorDroid.vbs`).
+3. Sambungkan ponsel Android Anda, dan aplikasi akan langsung mendeteksi perangkat secara otomatis.
+
+---
+
+### Cara 2: Menjalankan dari Source Code (Python)
+
+#### 1. Clone Repositori
 ```bash
-git clone https://github.com/your-org/mirrordroid.git
-cd mirrordroid
+git clone https://github.com/abrarmuzakki22/Mirrordroid.git
+cd Mirrordroid
+```
 
-# Install required Python dependencies
+#### 2. Pasang Dependensi Python
+```bash
+pip install -r requirements.txt
+# Atau instal manual:
 pip install PySide6 av numpy
 ```
 
-### 2. Build the Server JAR
-*(If `mirrordroid-server.jar` is already present in the root folder, you can skip this step!)*
-
-**Option A — Automated zero-dependency builder (recommended):**
+#### 3. Jalankan Aplikasi
 ```bash
-python server/build_server.py
-```
-
-**Option B — Using Gradle:**
-```bash
-cd server
-gradle assembleServer
-cd ..
-```
-*Output: `server/build/libs/mirrordroid-server.jar` and copied to root.*
-
----
-
-## 💻 How to Run MirrorDroid
-
-### 🖱️ Option 1: Direct Double-Click (No CMD / Terminal Window Required)
-
-You do **not** need to open a terminal or type any commands! You can launch MirrorDroid directly with a double-click:
-
-- **Direct Executable**: Double-click [`dist/MirrorDroid/MirrorDroid.exe`](file:///d:/mirrordroid/dist/MirrorDroid/MirrorDroid.exe).
-- **Desktop / Folder Shortcut**: Double-click [`MirrorDroid.lnk`](file:///d:/mirrordroid/MirrorDroid.lnk) in the root folder.
-- **Silent VBS Launcher**: Double-click [`Launch_MirrorDroid.vbs`](file:///d:/mirrordroid/Launch_MirrorDroid.vbs) (launches with zero console window).
-- **Batch Launcher**: Double-click [`Launch_MirrorDroid.bat`](file:///d:/mirrordroid/Launch_MirrorDroid.bat).
-
-*The executable is compiled with `console=False`, meaning it opens directly into the smooth graphical interface with NO black command prompt panel.*
-
----
-
-### ⌨️ Option 2: Command Line Run (Python or CLI)
-
-#### 1. Standard Run (Real Device over USB)
-Connect your Android phone via USB (with USB Debugging turned ON):
-```bash
+# Mode standar (mendeteksi device otomatis):
 python mirrordroid_view.py
-```
-*If multiple devices are plugged in, an interactive Device Picker dialog will appear automatically.*
 
-
-### 2. Demo / Simulation Mode (No Physical Device Required)
-Test the entire UI, video rendering, audio playback, and control pipeline with a simulated 60 FPS feed:
-```bash
+# Mode simulasi demo 60 FPS (tanpa perlu device fisik):
 python mirrordroid_view.py --demo
-```
 
-### 3. Connect to a Specific Device
-Target a specific phone when multiple devices or emulators are connected:
-```bash
-python mirrordroid_view.py --serial <DEVICE_SERIAL>
-# Or using the short flag:
-python mirrordroid_view.py -s <DEVICE_SERIAL>
-```
-
-### 4. Wireless (Wi-Fi) Mirroring
-Mirror your phone without any cable connected:
-```bash
-# Step 1: Connect phone with USB cable first, enable TCP/IP mode on port 5555
-adb tcpip 5555
-
-# Step 2: Unplug the USB cable, find your phone's Wi-Fi IP address, and connect
-adb connect 192.168.1.100:5555
-
-# Step 3: Run MirrorDroid targeting the Wi-Fi endpoint
-python mirrordroid_view.py -s 192.168.1.100:5555
-```
-
-### 5. Custom Resolution, Bitrate & Framerate
-Adjust streaming parameters to fit your network or display requirements:
-```bash
-# Limit resolution to 1080p (preserves aspect ratio, reduces bandwidth):
-python mirrordroid_view.py -m 1080
-
-# Low-latency Wi-Fi profile (720p, 30 FPS, 4 Mbps):
-python mirrordroid_view.py -m 720 -f 30 -b 4000000
-
-# Ultra high quality profile (Native resolution, 60 FPS, 16 Mbps):
-python mirrordroid_view.py -b 16000000 -f 60
-```
-
-### 6. Audio & Input Control Options
-```bash
-# View and control without audio stream:
-python mirrordroid_view.py --no-audio
-
-# View-only mode (disable mouse and keyboard control):
-python mirrordroid_view.py --no-control
-
-# Use PCM raw audio instead of Opus compression:
-python mirrordroid_view.py --audio-codec 2
-```
-
-### 7. Verbose Debug Mode
-Print detailed connection, decoder, and input injection logs to the console:
-```bash
-python mirrordroid_view.py -v
+# Menghubungkan ke device tertentu:
+python mirrordroid_view.py -s 192.168.1.10:38299
 ```
 
 ---
 
-### 📋 Command-Line Options Reference
+## 📶 Panduan Mirroring Nirkabel (Wi-Fi)
 
-| Option | Flag | Default | Description |
-|:---|:---|:---|:---|
-| `--demo` | | `False` | Run mock server with synthetic 60 FPS video & audio (no device needed) |
-| `--serial` | `-s` | `None` | Device ADB serial number or `IP:port` (auto-detects if omitted) |
-| `--max-size` | `-m` | `0` | Max screen dimension in pixels (`0` = native device resolution) |
-| `--bit-rate` | `-b` | `8000000` | Video bitrate in bits/second (e.g., `8000000` = 8 Mbps) |
-| `--max-fps` | `-f` | `60` | Maximum video frames per second |
-| `--no-control` | | `False` | Disable mouse/keyboard control channel (view-only mode) |
-| `--no-audio` | | `False` | Disable audio streaming |
-| `--audio-codec` | | `1` | Audio codec: `1` = Opus (default), `2` = PCM |
-| `--verbose` | `-v` | `False` | Enable verbose DEBUG logging |
+MirrorDroid mendukung koneksi Wi-Fi penuh tanpa kabel:
+
+### Opsi A — Melalui Menu GUI (1-Klik)
+1. Sambungkan ponsel dengan kabel USB terlebih dahulu.
+2. Buka menu **Devices** (🗂) di toolbar MirrorDroid.
+3. Klik **"📶 Switch USB to Wireless"**.
+4. Cabut kabel USB. Ponsel Anda sekarang dapat di-mirror secara nirkabel melalui jaringan Wi-Fi lokal!
+
+### Opsi B — Pairing Nirkabel Android 11+ (Tanpa Colok Kabel Sama Sekali)
+1. Di ponsel, buka **Opsi Pengembang** > **Proses Debug Nirkabel** (Wireless Debugging).
+2. Pilih **"Pasangkan perangkat dengan kode pemasangan"** (Pair device with pairing code).
+3. Di MirrorDroid, buka menu **Devices** > **Tab Wi-Fi** > Klik **"🔑 Pair Android 11+"**.
+4. Masukkan IP:Port dan 6-digit kode pairing yang tampil di layar HP.
+5. Klik **Pair Device**, lalu hubungkan!
 
 ---
 
-### 🧪 Tests & Building Executable
+## ⌨️ Daftar Shortcut Keyboard & Navigasi
 
-#### Run Test Suite
-```bash
-python -m unittest discover -s tests -v
-```
+| Shortcut | Aksi | Deskripsi |
+| :--- | :--- | :--- |
+| **Klik Kiri + Geser** | Touch / Swipe | Sentuhan layar dengan kalkulasi kecepatan (*fling*) |
+| **Klik Kanan / Esc** | Back | Menekan tombol Kembali Android (`KEYCODE_BACK`) |
+| **Klik Tengah** | Home | Menekan tombol Beranda Android (`KEYCODE_HOME`) |
+| **Scroll Mouse** | Scroll | Menggulir halaman ke atas / bawah |
+| **Ctrl + Scroll** | Pinch-to-Zoom | Memperbesar / memperkecil tampilan (dual-touch) |
+| **Ctrl + H** | Home Screen | Kembali ke launcher utama ponsel |
+| **Ctrl + B** | Back Button | Navigasi mundur |
+| **Ctrl + S** | Recent Apps | Membuka daftar aplikasi terbaru |
+| **Ctrl + P** | Power Toggle | Menyalakan / mematikan layar ponsel |
+| **Ctrl + R** | Rotate Screen | Memutar orientasi layar 90 derajat |
+| **Ctrl + Shift + Up** | Volume Up | Menaikkan volume suara ponsel |
+| **Ctrl + Shift + Down**| Volume Down | Menurunkan volume suara ponsel |
+| **Ctrl + M** | Mute Audio | Membisukan suara audio client di PC |
+| **Ctrl + V** | Paste ke HP | Mengirim isi clipboard PC ke HP |
+| **Ctrl + Shift + C** | Copy dari HP | Mengambil teks clipboard aktif HP ke PC |
+| **F11 / Ctrl + F** | Fullscreen | Mode layar penuh tanpa bingkai |
+| **F9** | Status Overlay | Menampilkan HUD telemetri FPS & latensi |
+| **Ctrl + ,** | Settings | Membuka jendela pengaturan resolusi & bitrate |
+| **Ctrl + Q** | Keluar | Menutup koneksi dan keluar dari aplikasi |
 
-#### Build Standalone Windows Executable (.exe)
+---
+
+## 🎛️ Opsi Command-Line (CLI Flags)
+
+| Flag | Singkatan | Nilai Default | Penjelasan |
+| :--- | :---: | :---: | :--- |
+| `--demo` | - | `False` | Menjalankan mock server sintetis 60 FPS tanpa HP fisik |
+| `--serial` | `-s` | `None` | Menentukan serial HP atau alamat `IP:port` target |
+| `--max-size` | `-m` | `0` | Membatasi dimensi terpanjang layar (`0` = resolusi asli) |
+| `--bit-rate` | `-b` | `8000000` | Kecepatan bit video (contoh: `8000000` = 8 Mbps) |
+| `--max-fps` | `-f` | `60` | Batas maksimum frame per detik (contoh: 30, 60, 120) |
+| `--no-control` | - | `False` | Mode pantau saja (menonaktifkan kontrol keyboard & mouse) |
+| `--no-audio` | - | `False` | Menonaktifkan penangkapan audio perangkat |
+| `--audio-codec` | - | `1` | Pilihan codec audio: `1` = Opus (default), `2` = Raw PCM |
+| `--verbose` | `-v` | `False` | Mengaktifkan output log DEBUG mendalam di konsol |
+
+---
+
+## 🔨 Membangun File Executable (.exe)
+
+Untuk mem-build executable mandiri MirrorDroid untuk Windows:
+
 ```bash
 python scripts/build_executable.py
 ```
 
----
-
-## ⌨️ Shortcuts & Gestures Reference
-
-| Shortcut / Action | Function | Description |
-|:---|:---|:---|
-| **Left Click & Drag** | Tap & Swipe | Touch interaction with velocity and pressure |
-| **Right Click** or **Esc** | Back | Injects Android `KEYCODE_BACK` |
-| **Middle Click** | Home | Injects Android `KEYCODE_HOME` |
-| **Mouse Wheel** | Vertical Scroll | Injects smooth scrolling motion events |
-| **Ctrl + Mouse Wheel** | Pinch to Zoom | Dual-finger pinch-in / pinch-out simulation |
-| **Ctrl + H** | Home Screen | Return to Android launcher |
-| **Ctrl + B** | Back Button | Navigate back |
-| **Ctrl + S** | Recent Apps | Open Android App Switcher / Overview |
-| **Ctrl + P** | Power Toggle | Turn screen on/off |
-| **Ctrl + R** | Rotate Display | Rotate device display 90° |
-| **Ctrl + Shift + Up** | Volume Up | Increase device audio volume |
-| **Ctrl + Shift + Down**| Volume Down | Decrease device audio volume |
-| **Ctrl + M** | Mute Audio | Toggle client audio playback mute |
-| **Ctrl + V** | Paste to Phone | Send computer clipboard text to device |
-| **Ctrl + Shift + C** | Copy from Phone | Copy active device clipboard text to PC |
-| **F11** or **Ctrl + F** | Fullscreen | Toggle borderless fullscreen view |
-| **Ctrl + ,** | Preferences | Open Settings Dialog |
-| **F1** | Shortcuts Cheat Sheet | Open Help & Keybindings Modal |
-| **Ctrl + Q** | Quit | Disconnect session and exit |
+Output build akan tersimpan di folder `dist/MirrorDroid/`, lengkap dengan dependensi PySide6, FFmpeg/PyAV, file `qt.conf`, pustaka platform, dan file `mirrordroid-server.jar`.
 
 ---
 
-## 📡 Protocol Specification
+## 📄 Lisensi (License)
 
-MirrorDroid multiplexes communication across 3 dedicated TCP sockets forwarded by ADB:
-
-### 1. Video Stream (`localhost:27183` $\rightarrow$ `localabstract:mirrordroid`)
-- **Handshake (69 bytes)**:
-  - `codec_id` (4 bytes, uint32 big-endian): `0x68323634` (`h264`) or `0x68323635` (`h265`)
-  - `width` (2 bytes, uint16 big-endian)
-  - `height` (2 bytes, uint16 big-endian)
-  - `device_name` (64 bytes, UTF-8 zero-padded)
-- **Packets (12-byte header + H.264 NAL units)**:
-  - `pts` (8 bytes, uint64 big-endian): Presentation timestamp with flag bit 63 (`CONFIG`) and bit 62 (`KEYFRAME`).
-  - `size` (4 bytes, uint32 big-endian): Payload size in bytes (`0` = keep-alive heartbeat).
-  - `payload` (`size` bytes): Raw H.264 byte stream.
-
-### 2. Control Channel (`localhost:27184` $\rightarrow$ `localabstract:mirrordroid_control`)
-- **Downstream Commands (PC $\rightarrow$ Phone)**:
-  - `0x00`: `INJECT_TOUCH` (pointer_id, action, x, y, width, height, pressure, buttons)
-  - `0x01`: `INJECT_KEYCODE` (action, keycode, repeat, metastate)
-  - `0x02`: `INJECT_TEXT` (UTF-8 length + string)
-  - `0x03`: `INJECT_SCROLL` (x, y, width, height, h_scroll, v_scroll)
-  - `0x04`: `BACK_OR_SCREEN_ON`
-  - `0x05`: `EXPAND_NOTIFICATION_PANEL`
-  - `0x06`: `COLLAPSE_NOTIFICATION_PANEL`
-  - `0x07`: `GET_CLIPBOARD`
-  - `0x08`: `SET_CLIPBOARD` (paste_flag + text)
-  - `0x09`: `SET_SCREEN_POWER_MODE` (mode)
-  - `0x0A`: `ROTATE_DEVICE`
-- **Upstream Events (Phone $\rightarrow$ PC)**:
-  - `0x00`: `CLIPBOARD_TEXT` (length + UTF-8 payload)
-  - `0x01`: `DEVICE_ROTATED` (width u16 + height u16)
-
-### 3. Audio Stream (`localhost:27185` $\rightarrow$ `localabstract:mirrordroid_audio`)
-- **Handshake (4 bytes)**:
-  - `sample_rate` (2 bytes, uint16 big-endian): Typically `48000` Hz.
-  - `channels` (1 byte, uint8): `2` (Stereo) or `1` (Mono).
-  - `codec_id` (1 byte, uint8): `1` (Opus) or `2` (PCM).
-- **Packets (12-byte header + encoded audio)**:
-  - `pts` (8 bytes, uint64 big-endian): Microsecond audio PTS for A/V synchronization.
-  - `size` (4 bytes, uint32 big-endian): Opus frame or PCM payload length.
-  - `payload` (`size` bytes): Encoded Opus frame.
-
----
-
-## 🧪 Testing & Verification
-
-MirrorDroid comes with a test suite covering all subsystems:
-```bash
-python -m unittest discover -s tests -v
-```
-
-Test coverage includes:
-- **`test_protocol.py`**: Handshake parsing, PTS flag bitwise masks, packet fragmentation, and control message framing.
-- **`test_phase2.py`**: Letterboxing/pillarboxing coordinates math, H.264 PyAV decoding, and newest-frame-wins dropping.
-- **`test_phase3.py`**: Mouse-to-touch mapping, keyboard translation, metastate handling, pinch-to-zoom dual touch, and bidirectional clipboard sync over sockets.
-- **`test_phase4.py`**: Audio protocol, PyAV Opus decoding to 16-bit PCM, `AudioPlayer` volume and muting, A/V skew computation, and mock audio streaming.
-- **`test_phase5.py`**: `SettingsManager` persistence, `SettingsDialog`, `HelpDialog`, and packaging sanity.
-
-*Current Test Status: **67 / 67 tests passing** (100% pass rate).*
-
----
-
-## 📦 Standalone Packaging
-
-To build a standalone executable distribution:
-
-```bash
-pip install pyinstaller
-python scripts/build_executable.py
-```
-The output directory will be located at `dist/MirrorDroid/` containing `MirrorDroid.exe` (or the Unix binary) with all dependencies, codecs, and bundled server assets.
-
----
-
-## 🔧 Troubleshooting
-
-### 1. Device Not Detected
-- Ensure **USB Debugging** is turned on in *Developer Options*.
-- Ensure your PC is authorized: unlock your phone and tap **Always allow from this computer**.
-- Verify ADB detects your phone:
-  ```bash
-  adb devices
-  ```
-
-### 2. Audio Capture Restrictions
-- Device audio capture via `AudioPlaybackCapture` requires **Android 10 (API 29)** or newer.
-- Certain applications (e.g. phone dialers, protected media apps with DRM flags) may opt out of audio capture using `AudioAttributes.ALLOW_CAPTURE_BY_NONE`. In such cases, MirrorDroid will stream silent frames or fallback to microphone audio if configured.
-
-### 3. Low Latency Performance Tuning
-- **Bitrate**: Set to 8 Mbps for standard 1080p60 USB streaming. Reduce to 4 Mbps over Wi-Fi.
-- **Max Resolution**: Set `--max-size 1280` or `--max-size 1920` to reduce encoder overhead on older phone processors.
-
----
-
-## 📄 License
-This project is licensed under the Apache License 2.0. See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) for details on bundled third-party libraries (FFmpeg/PyAV, PySide6/Qt).
+Proyek ini didistribusikan di bawah lisensi **Apache License 2.0**.
+Lihat file [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) untuk lisensi komponen pihak ketiga yang digunakan (Qt/PySide6, FFmpeg/PyAV, NumPy).
