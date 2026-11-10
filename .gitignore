@@ -20,6 +20,8 @@ MirrorDroidMobile.apk
 *.lnk
 .env
 .env.*
+!.env.example
+!signaling/.env.example
 *.pem
 *.key
 /tools/kotlinc.zip
