@@ -93,8 +93,10 @@ class GoogleAuthManager:
     """
     Manages desktop Google OAuth 2.0 PKCE authentication flow and local session tokens.
     """
+    DEFAULT_DESKTOP_CLIENT_ID = "116836381370-5kfavh1tutd2vbqbsmoqfgsdtovpuuad.apps.googleusercontent.com"
+
     def __init__(self, client_id: Optional[str] = None):
-        self.client_id = client_id or os.environ.get("GOOGLE_CLIENT_ID_DESKTOP", "")
+        self.client_id = client_id or os.environ.get("GOOGLE_CLIENT_ID_DESKTOP", self.DEFAULT_DESKTOP_CLIENT_ID)
 
     def get_session(self) -> Optional[Dict[str, Any]]:
         global _CURRENT_SESSION
