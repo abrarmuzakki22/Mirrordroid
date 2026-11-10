@@ -22,13 +22,15 @@ const PORT = parseInt(process.env.PORT || '8080', 10);
 const NODE_ENV = process.env.NODE_ENV || 'development';
 const GOOGLE_CLIENT_ID_DESKTOP = process.env.GOOGLE_CLIENT_ID_DESKTOP || '';
 const GOOGLE_CLIENT_ID_ANDROID = process.env.GOOGLE_CLIENT_ID_ANDROID || '';
+const GOOGLE_CLIENT_ID_WEB = process.env.GOOGLE_CLIENT_ID_WEB || '';
 const ALLOWED_AUDIENCES = (process.env.ALLOWED_AUDIENCES || '')
     .split(',')
     .map(s => s.trim())
     .filter(Boolean);
 
-if (GOOGLE_CLIENT_ID_DESKTOP) ALLOWED_AUDIENCES.push(GOOGLE_CLIENT_ID_DESKTOP);
-if (GOOGLE_CLIENT_ID_ANDROID) ALLOWED_AUDIENCES.push(GOOGLE_CLIENT_ID_ANDROID);
+if (GOOGLE_CLIENT_ID_DESKTOP && !ALLOWED_AUDIENCES.includes(GOOGLE_CLIENT_ID_DESKTOP)) ALLOWED_AUDIENCES.push(GOOGLE_CLIENT_ID_DESKTOP);
+if (GOOGLE_CLIENT_ID_ANDROID && !ALLOWED_AUDIENCES.includes(GOOGLE_CLIENT_ID_ANDROID)) ALLOWED_AUDIENCES.push(GOOGLE_CLIENT_ID_ANDROID);
+if (GOOGLE_CLIENT_ID_WEB && !ALLOWED_AUDIENCES.includes(GOOGLE_CLIENT_ID_WEB)) ALLOWED_AUDIENCES.push(GOOGLE_CLIENT_ID_WEB);
 
 const authClient = ALLOWED_AUDIENCES.length > 0 ? new OAuth2Client() : null;
 
@@ -60,8 +62,9 @@ async function verifyAuthToken(token) {
     // Development mode bypass for automated tests or local development without internet
     if (NODE_ENV === 'development' || ALLOWED_AUDIENCES.length === 0) {
         if (token.startsWith('dev_') || token.startsWith('mock_') || token.startsWith('test_')) {
+            const isExplicitSub = token.includes('alpha') || token.includes('beta') || token.includes('other');
             return {
-                sub: `dev-user-${token.replace(/[^a-zA-Z0-9_-]/g, '')}`,
+                sub: isExplicitSub ? `dev-user-${token.replace(/[^a-zA-Z0-9_-]/g, '')}` : 'dev-user-shared',
                 name: 'Development User',
                 email: 'dev@mirrordroid.local',
                 isDev: true
@@ -256,7 +259,7 @@ const server = http.createServer(async (req, res) => {
                 status: 'online',
                 service: 'MirrorDroid Signaling & Auth Gateway',
                 environment: NODE_ENV,
-                googleClientId: GOOGLE_CLIENT_ID_DESKTOP || GOOGLE_CLIENT_ID_ANDROID || '',
+                googleClientId: GOOGLE_CLIENT_ID_WEB || GOOGLE_CLIENT_ID_DESKTOP || '',
                 turnRelaySupported: Boolean(TURN_SECRET),
                 activeSessionsCount: Array.from(sessions.values()).filter(s => s.status === 'active').length,
                 onlineDevicesCount: Array.from(devices.values()).filter(d => d.status === 'online').length

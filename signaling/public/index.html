@@ -114,19 +114,21 @@
 
       <!-- Auth State Section -->
       <div id="auth-unlogged">
-        <p style="font-size: 12px; color: #8b949e; text-align: center; margin-bottom: 12px;">
-          Pilih metode login untuk menemukan laptop Anda:
+        <!-- Recommended Instant Local Test Button -->
+        <button class="btn btn-primary" onclick="loginDevMode()" style="font-size: 15px; padding: 14px;">
+          ⚡ Uji Coba Cepat (Mode Pengembang)
+        </button>
+        <p style="font-size: 11px; color: #8b949e; text-align: center; margin: 6px 0 14px 0;">
+          Langsung terhubung ke laptop di Wi-Fi tanpa perlu akun Google.
         </p>
 
+        <div style="text-align: center; font-size: 11px; color: #484f58; margin: 12px 0 8px 0;">— ATAU LOGIN GOOGLE —</div>
+
         <!-- Official Google Sign-In Button Container -->
-        <div id="google-btn-container" style="display: flex; justify-content: center; margin-bottom: 10px;"></div>
-
-        <div style="text-align: center; font-size: 11px; color: #484f58; margin: 8px 0;">— ATAU —</div>
-
-        <!-- Dev Mode Button for Instant Local Testing -->
-        <button class="btn btn-dev" onclick="loginDevMode()">
-          🛠️ Mode Pengembang (Uji Coba Cepat)
-        </button>
+        <div id="google-btn-container" style="display: flex; justify-content: center; margin-bottom: 6px;"></div>
+        <p style="font-size: 10px; color: #6e7681; text-align: center;">
+          *Memerlukan OAuth Client ID tipe Web dengan origin terdaftar.
+        </p>
       </div>
 
       <div id="auth-logged" style="display: none;">
@@ -185,7 +187,7 @@
     let refreshDevicesTimer = null;
     let currentPairingRequestId = null;
     let isPairingCancelled = false;
-    let configuredGoogleClientId = "116836381370-5kfavh1tutd2vbqbsmoqfgsdtovpuuad.apps.googleusercontent.com";
+    let configuredGoogleClientId = "116836381370-jrsr14j7ubno7pugdlnhijacaiv90e7b.apps.googleusercontent.com";
 
     let pc = null;
     let ws = null;
