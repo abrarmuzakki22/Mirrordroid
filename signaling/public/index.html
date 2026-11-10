@@ -1,69 +1,104 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="id">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>MirrorDroid Mobile</title>
+  <title>MirrorDroid Web Receiver</title>
   <link rel="icon" type="image/x-icon" href="favicon.ico">
   <link rel="apple-touch-icon" href="icon.png">
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
     body, html { width: 100%; height: 100%; background: #0b0f14; color: #f0f6fc; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
     
     #setup-panel {
       position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: center;
-      padding: 24px; z-index: 50; background: radial-gradient(circle at 50% 20%, #161b22, #0b0f14);
+      padding: 18px; z-index: 50; background: radial-gradient(circle at 50% 20%, #161b22, #0b0f14);
+      overflow-y: auto;
     }
     .card {
-      width: 100%; max-width: 400px; background: #161b22; border: 1px solid #30363d; border-radius: 12px;
-      padding: 24px; box-shadow: 0 12px 32px rgba(0,0,0,0.5);
+      width: 100%; max-width: 420px; background: #161b22; border: 1px solid #30363d; border-radius: 14px;
+      padding: 22px; box-shadow: 0 12px 36px rgba(0,0,0,0.6);
     }
-    h1 { font-size: 22px; font-weight: 700; margin-bottom: 6px; color: #58a6ff; text-align: center; }
-    p.desc { font-size: 13px; color: #8b949e; text-align: center; margin-bottom: 20px; }
+    h1 { font-size: 20px; font-weight: 700; margin-bottom: 4px; color: #58a6ff; text-align: center; }
+    p.desc { font-size: 12px; color: #8b949e; text-align: center; margin-bottom: 18px; }
     
-    .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
-    .tab {
-      flex: 1; padding: 8px 12px; background: #0d1117; border: 1px solid #30363d; border-radius: 6px;
-      color: #8b949e; font-size: 12px; font-weight: 600; text-align: center; cursor: pointer;
+    .profile-badge {
+      display: flex; align-items: center; justify-content: space-between;
+      background: #0d1117; border: 1px solid #3fb950; border-radius: 8px; padding: 10px 14px; margin-bottom: 16px;
     }
-    .tab.active { background: #21262d; border-color: #58a6ff; color: #f0f6fc; }
-    
-    .field { margin-bottom: 14px; }
-    label { display: block; font-size: 11px; font-weight: 600; text-transform: uppercase; color: #8b949e; margin-bottom: 6px; }
-    input[type="text"] {
-      width: 100%; padding: 10px 14px; background: #0d1117; border: 1px solid #30363d; border-radius: 6px;
-      color: #f0f6fc; font-size: 14px; outline: none;
-    }
-    input[type="text"]:focus { border-color: #58a6ff; }
+    .profile-info { display: flex; flex-direction: column; }
+    .profile-name { font-size: 13px; font-weight: 700; color: #f0f6fc; }
+    .profile-email { font-size: 11px; color: #8b949e; }
     
     .btn {
-      width: 100%; padding: 12px; border: none; border-radius: 6px; font-size: 14px; font-weight: 600;
-      cursor: pointer; transition: background 0.2s; margin-top: 6px;
+      width: 100%; padding: 12px; border: none; border-radius: 8px; font-size: 14px; font-weight: 600;
+      cursor: pointer; transition: background 0.2s, opacity 0.2s; margin-top: 6px; display: flex;
+      align-items: center; justify-content: center; gap: 8px;
     }
     .btn-primary { background: #238636; color: #ffffff; }
     .btn-primary:hover { background: #2ea043; }
-    .btn-google { background: #ffffff; color: #1f2328; display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 10px; }
+    .btn-dev { background: #21262d; border: 1px solid #30363d; color: #58a6ff; }
+    .btn-dev:hover { background: #30363d; }
+    .btn-danger { background: #da3633; color: #ffffff; }
+    .btn-danger:hover { background: #f85149; }
+    .btn-sm { padding: 6px 12px; font-size: 12px; width: auto; margin-top: 0; }
     
+    .section-title {
+      font-size: 12px; font-weight: 700; text-transform: uppercase; color: #58a6ff;
+      margin: 16px 0 8px 0; display: flex; align-items: center; justify-content: space-between;
+    }
+    .device-list { display: flex; flex-direction: column; gap: 8px; max-height: 220px; overflow-y: auto; }
+    .device-item {
+      display: flex; align-items: center; justify-content: space-between;
+      background: #0d1117; border: 1px solid #30363d; border-radius: 8px; padding: 12px;
+    }
+    .device-item:hover { border-color: #58a6ff; }
+    .device-meta { display: flex; flex-direction: column; }
+    .device-title { font-size: 13px; font-weight: 600; color: #f0f6fc; display: flex; align-items: center; gap: 6px; }
+    .device-id { font-size: 11px; color: #8b949e; }
+    .dot-online { width: 8px; height: 8px; background: #3fb950; border-radius: 50%; display: inline-block; }
+    
+    .empty-state {
+      padding: 18px; text-align: center; color: #8b949e; font-size: 12px; line-height: 1.5;
+      background: #0d1117; border-radius: 8px; border: 1px dashed #30363d;
+    }
+
+    /* Modal waiting prompt */
+    #modal-waiting {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 100; display: none;
+      align-items: center; justify-content: center; padding: 20px;
+    }
+    .modal-box {
+      width: 100%; max-width: 360px; background: #161b22; border: 1px solid #30363d; border-radius: 12px;
+      padding: 24px; text-align: center; box-shadow: 0 16px 40px rgba(0,0,0,0.7);
+    }
+    .spinner {
+      width: 36px; height: 36px; border: 3px solid rgba(88,166,255,0.2); border-top-color: #58a6ff;
+      border-radius: 50%; animation: spin 0.8s linear infinite; margin: 0 auto 16px auto;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    
+    /* Viewport & Video Overlay */
     #viewport-container {
       position: absolute; inset: 0; display: none; background: #000000; align-items: center; justify-content: center;
     }
-    video {
-      width: 100%; height: 100%; object-fit: contain; pointer-events: none;
-    }
-    #touch-overlay {
-      position: absolute; inset: 0; z-index: 20; touch-action: none;
-    }
+    video { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+    #touch-overlay { position: absolute; inset: 0; z-index: 20; touch-action: none; }
     
     .hud {
-      position: absolute; top: 12px; left: 12px; z-index: 30; background: rgba(13, 17, 23, 0.85);
-      border: 1px solid rgba(48, 54, 61, 0.8); border-radius: 20px; padding: 4px 12px;
-      font-size: 11px; font-weight: 600; color: #3fb950; display: flex; align-items: center; gap: 8px;
+      position: absolute; top: 12px; left: 12px; z-index: 30; background: rgba(13, 17, 23, 0.88);
+      border: 1px solid rgba(48, 54, 61, 0.8); border-radius: 20px; padding: 6px 14px;
+      font-size: 11px; font-weight: 700; color: #3fb950; display: flex; align-items: center; gap: 8px;
+    }
+    .hud-controls {
+      position: absolute; top: 12px; right: 12px; z-index: 30; display: flex; gap: 8px;
     }
     .hud-btn {
-      position: absolute; top: 12px; right: 12px; z-index: 30; background: rgba(22, 27, 34, 0.85);
-      border: 1px solid #30363d; border-radius: 6px; padding: 6px 12px; font-size: 12px; color: #f0f6fc;
-      cursor: pointer;
+      background: rgba(22, 27, 34, 0.88); border: 1px solid #30363d; border-radius: 6px;
+      padding: 6px 12px; font-size: 12px; font-weight: 600; color: #f0f6fc; cursor: pointer;
     }
+    .hud-btn:hover { background: #30363d; }
   </style>
 </head>
 <body>
@@ -71,119 +106,344 @@
   <!-- Connection Setup Panel -->
   <div id="setup-panel">
     <div class="card">
-      <div style="text-align: center; margin-bottom: 12px;">
-        <img src="icon.png" alt="MirrorDroid" style="width: 72px; height: 72px; border-radius: 16px; box-shadow: 0 4px 14px rgba(0,0,0,0.4);">
+      <div style="text-align: center; margin-bottom: 10px;">
+        <img src="icon.png" alt="MirrorDroid" style="width: 64px; height: 64px; border-radius: 14px; box-shadow: 0 4px 14px rgba(0,0,0,0.5);">
       </div>
-      <h1>MirrorDroid Mobile</h1>
-      <p class="desc">Real-time WebRTC Screen Receiver & Remote Control</p>
+      <h1>MirrorDroid Mobile Web</h1>
+      <p class="desc">Akses & Kontrol Layar Laptop via WebRTC</p>
 
-      <div class="tabs">
-        <div class="tab active" id="tab-lan" onclick="switchTab('lan')">Local LAN (Wi-Fi)</div>
-        <div class="tab" id="tab-google" onclick="switchTab('google')">Google Cloud</div>
-      </div>
-
-      <div id="form-lan">
-        <div class="field">
-          <label>Signaling Host (IP:Port)</label>
-          <input type="text" id="host-input" value="">
-        </div>
-        <div class="field">
-          <label>Room Code</label>
-          <input type="text" id="room-input" value="mirrordroid_default">
-        </div>
-        <button class="btn btn-primary" onclick="startMirroring()">Connect over LAN</button>
-      </div>
-
-      <div id="form-google" style="display: none;">
-        <p style="font-size: 12px; color: #8b949e; margin-bottom: 12px; text-align: center;">
-          Kontrol laptop jarak jauh melewati NAT/Firewall dengan akun Google yang sama.
+      <!-- Auth State Section -->
+      <div id="auth-unlogged">
+        <p style="font-size: 12px; color: #8b949e; text-align: center; margin-bottom: 12px;">
+          Pilih metode login untuk menemukan laptop Anda:
         </p>
-        <div class="field">
-          <label>Google ID Token / Account Key</label>
-          <input type="text" id="google-token-input" placeholder="Paste Token / Dev UID">
-        </div>
-        <button class="btn btn-primary" onclick="startGoogleMirroring()">Pair via Google Cloud</button>
+
+        <!-- Official Google Sign-In Button Container -->
+        <div id="google-btn-container" style="display: flex; justify-content: center; margin-bottom: 10px;"></div>
+
+        <div style="text-align: center; font-size: 11px; color: #484f58; margin: 8px 0;">— ATAU —</div>
+
+        <!-- Dev Mode Button for Instant Local Testing -->
+        <button class="btn btn-dev" onclick="loginDevMode()">
+          🛠️ Mode Pengembang (Uji Coba Cepat)
+        </button>
       </div>
+
+      <div id="auth-logged" style="display: none;">
+        <div class="profile-badge">
+          <div class="profile-info">
+            <span class="profile-name" id="user-display-name">User</span>
+            <span class="profile-email" id="user-display-email">user@email.com</span>
+          </div>
+          <button class="btn btn-danger btn-sm" onclick="logout()">Keluar</button>
+        </div>
+
+        <div class="section-title">
+          <span>Daftar Laptop Aktif (Online)</span>
+          <span style="font-size: 11px; font-weight: normal; cursor: pointer; color: #58a6ff;" onclick="fetchDevices()">🔄 Refresh</span>
+        </div>
+
+        <div class="device-list" id="device-list-container">
+          <div class="empty-state">
+            Mencari laptop yang sedang online...
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Waiting for Pairing Decision Modal -->
+  <div id="modal-waiting">
+    <div class="modal-box">
+      <div class="spinner"></div>
+      <h3 style="font-size: 16px; margin-bottom: 8px; color: #f0f6fc;">Menghubungkan ke Laptop</h3>
+      <p id="modal-waiting-text" style="font-size: 12px; color: #8b949e; line-height: 1.5; margin-bottom: 18px;">
+        Meminta izin ke laptop...<br>
+        Silakan konfirmasi di layar laptop Anda (Lihat Saja / Izinkan Kontrol).
+      </p>
+      <button class="btn btn-danger btn-sm" style="width: 100%;" onclick="cancelPairing()">Batalkan</button>
     </div>
   </div>
 
   <!-- Real-time Viewport & Touch Surface -->
   <div id="viewport-container">
-    <div class="hud" id="hud-status">● CONNECTED | Latency: -- ms</div>
-    <button class="hud-btn" onclick="disconnect()">Disconnect</button>
+    <div class="hud" id="hud-status">
+      <span class="dot-online"></span>
+      <span id="hud-text">LIVE | Menghubungkan...</span>
+    </div>
+    <div class="hud-controls">
+      <button class="hud-btn" id="btn-fit" onclick="toggleFit()">Ubah Ukuran</button>
+      <button class="hud-btn btn-danger" onclick="disconnect()">Tutup</button>
+    </div>
     <div id="touch-overlay"></div>
     <video id="remote-video" autoplay playsinline muted></video>
   </div>
 
   <script>
+    let authToken = null;
+    let currentUser = null;
+    let refreshDevicesTimer = null;
+    let currentPairingRequestId = null;
+    let isPairingCancelled = false;
+    let configuredGoogleClientId = "116836381370-5kfavh1tutd2vbqbsmoqfgsdtovpuuad.apps.googleusercontent.com";
+
     let pc = null;
     let ws = null;
     let dataChannel = null;
     let pingInterval = null;
     let lastPingTime = 0;
-    let isConnecting = false;
+    let isRemoteDescriptionSet = false;
+    let candidateQueue = [];
+    let activeSessionPermission = "view";
 
-    // Auto-detect current signaling host
-    const currentHost = window.location.host || "127.0.0.1:8080";
-    document.getElementById('host-input').value = currentHost;
-
-    // Check for auto-connect query parameters (e.g. from MirrorDroid Android APK)
-    const urlParams = new URLSearchParams(window.location.search);
-    const paramRoom = urlParams.get('room');
-    const paramToken = urlParams.get('token');
-    if (paramRoom) {
-      document.getElementById('room-input').value = paramRoom;
-    }
-    if (paramToken) {
-      document.getElementById('google-token-input').value = paramToken;
-    }
-    if (paramRoom) {
-      const autoToken = paramToken || "dev_token_lan";
-      setTimeout(() => {
-        initWebRTC(currentHost, paramRoom, autoToken);
-      }, 150);
+    // 1. Fetch server status and Google Client ID
+    async function initPage() {
+      try {
+        const res = await fetch('/v1/status');
+        const data = await res.json();
+        if (data.googleClientId) {
+          configuredGoogleClientId = data.googleClientId;
+        }
+      } catch (e) {
+        console.warn("Status fetch failed:", e);
+      }
+      initGoogleSignIn();
     }
 
-    function switchTab(mode) {
-      document.getElementById('tab-lan').classList.toggle('active', mode === 'lan');
-      document.getElementById('tab-google').classList.toggle('active', mode === 'google');
-      document.getElementById('form-lan').style.display = mode === 'lan' ? 'block' : 'none';
-      document.getElementById('form-google').style.display = mode === 'google' ? 'block' : 'none';
+    function initGoogleSignIn() {
+      if (window.google && google.accounts && google.accounts.id) {
+        google.accounts.id.initialize({
+          client_id: configuredGoogleClientId,
+          callback: handleGoogleCredentialResponse,
+          auto_select: false
+        });
+        google.accounts.id.renderButton(
+          document.getElementById("google-btn-container"),
+          { theme: "filled_blue", size: "large", width: 340, text: "signin_with" }
+        );
+      } else {
+        setTimeout(initGoogleSignIn, 500);
+      }
     }
 
-    async function startMirroring() {
-      const host = document.getElementById('host-input').value.trim();
-      const room = document.getElementById('room-input').value.trim();
-      initWebRTC(host, room, "dev_token_lan");
+    async function handleGoogleCredentialResponse(response) {
+      const idToken = response.credential;
+      if (!idToken) return;
+
+      try {
+        const res = await fetch('/v1/auth/session', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: idToken })
+        });
+        const data = await res.json();
+        if (data.status === 'authenticated') {
+          authToken = idToken;
+          currentUser = data.user;
+          onLoginSuccess();
+        } else {
+          alert("Otentikasi Google gagal: " + (data.error || "Token tidak valid"));
+        }
+      } catch (err) {
+        alert("Gagal menghubungi server: " + err.message);
+      }
     }
 
-    async function startGoogleMirroring() {
-      const host = document.getElementById('host-input').value.trim();
-      const token = document.getElementById('google-token-input').value.trim() || "dev_user_remote";
-      initWebRTC(host, token, token);
+    async function loginDevMode() {
+      const devToken = "dev_mobile_web_user";
+      try {
+        const res = await fetch('/v1/auth/session', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: devToken })
+        });
+        const data = await res.json();
+        authToken = devToken;
+        currentUser = data.user || { name: "Mode Pengembang", email: "dev@mirrordroid.local" };
+        onLoginSuccess();
+      } catch (err) {
+        alert("Gagal mengaktifkan mode pengembang: " + err.message);
+      }
     }
 
-    function initWebRTC(host, roomId, token) {
+    function onLoginSuccess() {
+      document.getElementById('auth-unlogged').style.display = 'none';
+      document.getElementById('auth-logged').style.display = 'block';
+      document.getElementById('user-display-name').innerText = currentUser.name || "Pengguna";
+      document.getElementById('user-display-email').innerText = currentUser.email || "";
+
+      fetchDevices();
+      if (refreshDevicesTimer) clearInterval(refreshDevicesTimer);
+      refreshDevicesTimer = setInterval(fetchDevices, 4000);
+    }
+
+    function logout() {
+      authToken = null;
+      currentUser = null;
+      if (refreshDevicesTimer) clearInterval(refreshDevicesTimer);
+      document.getElementById('auth-unlogged').style.display = 'block';
+      document.getElementById('auth-logged').style.display = 'none';
+      initGoogleSignIn();
+    }
+
+    // 2. Fetch Online Devices
+    async function fetchDevices() {
+      if (!authToken) return;
+      try {
+        const res = await fetch('/v1/devices', {
+          headers: { 'Authorization': `Bearer ${authToken}` }
+        });
+        const data = await res.json();
+        renderDeviceList(data.devices || []);
+      } catch (e) {
+        console.warn("Fetch devices error:", e);
+      }
+    }
+
+    function renderDeviceList(devices) {
+      const container = document.getElementById('device-list-container');
+      if (!devices || devices.length === 0) {
+        container.innerHTML = `
+          <div class="empty-state">
+            Belum ada laptop yang aktif.<br>
+            Pastikan opsi <b>"Aktifkan Kehadiran Online"</b> dicentang di aplikasi MirrorDroid laptop.
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = devices.map(dev => `
+        <div class="device-item">
+          <div class="device-meta">
+            <span class="device-title">
+              <span class="dot-online"></span>
+              ${escapeHtml(dev.deviceName || dev.deviceId)}
+            </span>
+            <span class="device-id">ID: ${escapeHtml(dev.deviceId)}</span>
+          </div>
+          <button class="btn btn-primary btn-sm" onclick="requestPairing('${escapeHtml(dev.deviceId)}', '${escapeHtml(dev.deviceName || dev.deviceId)}')">
+            Hubungkan
+          </button>
+        </div>
+      `).join('');
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    // 3. Pairing Flow
+    async function requestPairing(targetDeviceId, deviceName) {
+      isPairingCancelled = false;
+      document.getElementById('modal-waiting').style.display = 'flex';
+      document.getElementById('modal-waiting-text').innerHTML = `
+        Meminta izin ke <b>${escapeHtml(deviceName)}</b>...<br><br>
+        Silakan konfirmasi di layar laptop Anda (Lihat Saja / Izinkan Kontrol).
+      `;
+
+      try {
+        const res = await fetch('/v1/pair-requests', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${authToken}`
+          },
+          body: JSON.stringify({
+            targetDeviceId: targetDeviceId,
+            mobileName: "Web Browser HP",
+            token: authToken
+          })
+        });
+
+        const data = await res.json();
+        if (res.status !== 201 || !data.requestId) {
+          alert("Gagal mengajukan permintaan: " + (data.error || "Laptop tidak merespons"));
+          document.getElementById('modal-waiting').style.display = 'none';
+          return;
+        }
+
+        currentPairingRequestId = data.requestId;
+        pollPairDecision(data.requestId);
+      } catch (err) {
+        alert("Kesalahan koneksi: " + err.message);
+        document.getElementById('modal-waiting').style.display = 'none';
+      }
+    }
+
+    async function pollPairDecision(requestId) {
+      let attempts = 0;
+      while (attempts < 35 && !isPairingCancelled) {
+        await new Promise(r => setTimeout(r, 1200));
+        attempts++;
+        if (isPairingCancelled) return;
+
+        try {
+          const res = await fetch(`/v1/pair-requests/${requestId}`);
+          const data = await res.json();
+          if (data.status === 'approved') {
+            document.getElementById('modal-waiting').style.display = 'none';
+            activeSessionPermission = data.permission || 'view';
+            await startWebRTCSession(data.sessionId);
+            return;
+          } else if (data.status === 'rejected') {
+            document.getElementById('modal-waiting').style.display = 'none';
+            alert("Permintaan koneksi ditolak oleh pemilik laptop.");
+            return;
+          } else if (data.status === 'expired') {
+            document.getElementById('modal-waiting').style.display = 'none';
+            alert("Waktu permintaan habis (tidak ada respons dari laptop).");
+            return;
+          }
+        } catch (e) {
+          console.warn("Poll decision error:", e);
+        }
+      }
+
+      if (!isPairingCancelled) {
+        document.getElementById('modal-waiting').style.display = 'none';
+        alert("Waktu tunggu respons habis.");
+      }
+    }
+
+    function cancelPairing() {
+      isPairingCancelled = true;
+      document.getElementById('modal-waiting').style.display = 'none';
+    }
+
+    // 4. WebRTC Connection Setup
+    async function startWebRTCSession(sessionId) {
       document.getElementById('setup-panel').style.display = 'none';
       document.getElementById('viewport-container').style.display = 'flex';
+      document.getElementById('hud-text').innerText = 'LIVE | Menghubungkan...';
 
-      const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${wsProtocol}//${host}/ws?token=${encodeURIComponent(token)}&role=receiver&room=${encodeURIComponent(roomId)}`;
-      
-      ws = new WebSocket(wsUrl);
+      let iceServers = [
+        { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun1.l.google.com:19302" }
+      ];
 
-      pc = new RTCPeerConnection({
-        iceServers: [
-          { urls: "stun:stun.l.google.com:19302" },
-          { urls: "stun:stun1.l.google.com:19302" },
-          { urls: "stun:stun2.l.google.com:19302" },
-          { urls: "stun:stun3.l.google.com:19302" },
-          { urls: "stun:stun4.l.google.com:19302" }
-        ]
-      });
+      // Fetch Ephemeral TURN credentials
+      try {
+        const credRes = await fetch(`/v1/sessions/${sessionId}/turn-credentials`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${authToken}`
+          },
+          body: JSON.stringify({ token: authToken })
+        });
+        const credData = await credRes.json();
+        if (credData.iceServers && credData.iceServers.length > 0) {
+          iceServers = credData.iceServers;
+        }
+      } catch (e) {
+        console.warn("Could not fetch TURN credentials:", e);
+      }
+
+      pc = new RTCPeerConnection({ iceServers });
+      isRemoteDescriptionSet = false;
+      candidateQueue = [];
 
       pc.ontrack = (event) => {
-        console.log("[WebRTC] Received media track:", event.track ? event.track.kind : "unknown");
         const videoEl = document.getElementById('remote-video');
         if (event.streams && event.streams[0]) {
           videoEl.srcObject = event.streams[0];
@@ -192,8 +452,9 @@
           stream.addTrack(event.track);
           videoEl.srcObject = stream;
         }
-        videoEl.play().catch(e => console.warn("[WebRTC] Autoplay handled:", e));
-        document.getElementById('hud-status').innerText = '● LIVE STREAMING | WebRTC Active';
+        videoEl.play().catch(e => console.warn("Video play error:", e));
+        const modeLabel = activeSessionPermission === 'control' ? 'KONTROL AKTIF' : 'LIHAT SAJA';
+        document.getElementById('hud-text').innerText = `LIVE | Mode: ${modeLabel}`;
       };
 
       pc.ondatachannel = (event) => {
@@ -203,36 +464,79 @@
             const msg = JSON.parse(e.data);
             if (msg.type === 'pong') {
               const rtt = Math.round(performance.now() - lastPingTime);
-              document.getElementById('hud-status').innerText = `● LIVE | Latency: ${rtt} ms`;
+              const modeLabel = activeSessionPermission === 'control' ? 'KONTROL AKTIF' : 'LIHAT SAJA';
+              document.getElementById('hud-text').innerText = `LIVE | ${rtt}ms | ${modeLabel}`;
             }
           } catch (_) {}
         };
       };
 
       pc.onicecandidate = (event) => {
-        if (event.candidate && ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'candidate', candidate: event.candidate }));
+        if (event.candidate && ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({
+            type: 'candidate',
+            candidate: {
+              candidate: event.candidate.candidate,
+              sdpMid: event.candidate.sdpMid,
+              sdpMLineIndex: event.candidate.sdpMLineIndex
+            }
+          }));
         }
       };
 
+      // Connect WebSocket to /v1/signaling
+      const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const wsUrl = `${wsProtocol}//${window.location.host}/v1/signaling`;
+      ws = new WebSocket(wsUrl);
+
+      ws.onopen = () => {
+        // Send initial auth message
+        ws.send(JSON.stringify({
+          type: 'auth',
+          sessionId: sessionId,
+          token: authToken,
+          role: 'receiver'
+        }));
+      };
+
       ws.onmessage = async (event) => {
-        const data = JSON.parse(event.data);
-        if (data.type === 'offer') {
-          await pc.setRemoteDescription(new RTCSessionDescription(data));
-          const answer = await pc.createAnswer();
-          await pc.setLocalDescription(answer);
-          ws.send(JSON.stringify({ type: 'answer', sdp: answer.sdp }));
-        } else if (data.type === 'candidate' && data.candidate) {
-          await pc.addIceCandidate(new RTCIceCandidate(data.candidate));
+        try {
+          const data = JSON.parse(event.data);
+          if (data.type === 'auth_success') {
+            activeSessionPermission = data.permission || activeSessionPermission;
+          } else if (data.type === 'offer') {
+            await pc.setRemoteDescription(new RTCSessionDescription({ type: data.type, sdp: data.sdp }));
+            isRemoteDescriptionSet = true;
+
+            // Drain queued candidates
+            while (candidateQueue.length > 0) {
+              const c = candidateQueue.shift();
+              await pc.addIceCandidate(new RTCIceCandidate(c));
+            }
+
+            const answer = await pc.createAnswer();
+            await pc.setLocalDescription(answer);
+            ws.send(JSON.stringify({ type: 'answer', sdp: answer.sdp }));
+          } else if (data.type === 'candidate' && data.candidate) {
+            if (isRemoteDescriptionSet) {
+              await pc.addIceCandidate(new RTCIceCandidate(data.candidate));
+            } else {
+              candidateQueue.push(data.candidate);
+            }
+          } else if (data.type === 'peer_disconnected' || data.type === 'session_terminated') {
+            alert("Sesi transmisi telah dihentikan oleh pemilik laptop.");
+            disconnect();
+          }
+        } catch (e) {
+          console.warn("Signaling message handling error:", e);
         }
       };
 
       ws.onclose = () => {
-        document.getElementById('hud-status').innerText = `○ RECONNECTING...`;
-        document.getElementById('hud-status').style.color = '#f85149';
+        document.getElementById('hud-text').innerText = '○ TERPUTUS DARI SERVER';
       };
 
-      // Periodic RTT latency measurement
+      // Latency measurement
       pingInterval = setInterval(() => {
         if (dataChannel && dataChannel.readyState === 'open') {
           lastPingTime = performance.now();
@@ -240,13 +544,15 @@
         }
       }, 1000);
 
-      setupTouchInput();
+      setupTouch();
     }
 
-    function setupTouchInput() {
+    function setupTouch() {
       const surface = document.getElementById('touch-overlay');
       const sendTouch = (type, touch) => {
+        if (activeSessionPermission !== 'control') return;
         if (!dataChannel || dataChannel.readyState !== 'open') return;
+
         const rect = surface.getBoundingClientRect();
         const normX = Math.max(0, Math.min(1, (touch.clientX - rect.left) / rect.width));
         const normY = Math.max(0, Math.min(1, (touch.clientY - rect.top) / rect.height));
@@ -271,15 +577,23 @@
       }, { passive: false });
     }
 
+    let isContainFit = true;
+    function toggleFit() {
+      const videoEl = document.getElementById('remote-video');
+      isContainFit = !isContainFit;
+      videoEl.style.objectFit = isContainFit ? 'contain' : 'cover';
+    }
+
     function disconnect() {
-      isConnecting = false;
       if (pingInterval) clearInterval(pingInterval);
       if (pc) pc.close();
       if (ws) ws.close();
       document.getElementById('viewport-container').style.display = 'none';
       document.getElementById('setup-panel').style.display = 'flex';
+      fetchDevices();
     }
+
+    window.onload = initPage;
   </script>
 </body>
 </html>
-

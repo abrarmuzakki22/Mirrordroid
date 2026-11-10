@@ -256,6 +256,7 @@ const server = http.createServer(async (req, res) => {
                 status: 'online',
                 service: 'MirrorDroid Signaling & Auth Gateway',
                 environment: NODE_ENV,
+                googleClientId: GOOGLE_CLIENT_ID_DESKTOP || GOOGLE_CLIENT_ID_ANDROID || '',
                 turnRelaySupported: Boolean(TURN_SECRET),
                 activeSessionsCount: Array.from(sessions.values()).filter(s => s.status === 'active').length,
                 onlineDevicesCount: Array.from(devices.values()).filter(d => d.status === 'online').length
