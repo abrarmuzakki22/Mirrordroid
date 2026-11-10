@@ -412,18 +412,28 @@ async def run_sender(
 
 def main():
     parser = argparse.ArgumentParser(description="MirrorDroid Desktop WebRTC Sender")
-    parser.add_argument("--signaling-url", default="ws://127.0.0.1:8080/v1/signaling", help="Full WebSocket signaling URL (ws:// or wss://)")
-    parser.add_argument("--session-id", default="default-session-001", help="Ephemeral Session ID")
+    parser.add_argument("--signaling-url", default=None, help="Full WebSocket signaling URL (ws:// or wss://)")
+    parser.add_argument("--host", default=None, help="Signaling Server Host (IP:PORT fallback)")
+    parser.add_argument("--session-id", default=None, help="Ephemeral Session ID")
+    parser.add_argument("--room", default=None, help="Legacy room code fallback")
     parser.add_argument("--token", default="dev_desktop_token", help="Google ID Token or Dev Token")
     parser.add_argument("--permission", choices=["view", "control"], default="view", help="Remote access permission (view|control)")
     parser.add_argument("--fps", type=int, default=30, help="Target Screen Mirroring FPS (default: 30)")
     parser.add_argument("--ice-servers", default=None, help="JSON array of ICE servers (STUN/TURN)")
     args = parser.parse_args()
 
+    # Resolve URL and Session ID with legacy compatibility
+    signaling_url = args.signaling_url
+    if not signaling_url:
+        host = args.host or "127.0.0.1:8080"
+        signaling_url = f"ws://{host}/v1/signaling"
+
+    session_id = args.session_id or args.room or "mirrordroid_default"
+
     try:
         asyncio.run(run_sender(
-            signaling_url=args.signaling_url,
-            session_id=args.session_id,
+            signaling_url=signaling_url,
+            session_id=session_id,
             token=args.token,
             permission=args.permission,
             fps=args.fps,
