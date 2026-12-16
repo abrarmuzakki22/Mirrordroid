@@ -25,9 +25,8 @@ PTS_MASK = (1 << 62) - 1
 STALL_TIMEOUT = 30.0
 RECV_TIMEOUT = 1.0
 
-# 512 KiB TCP receive buffer to absorb high-bitrate I-frame bursts over USB ADB forwards
-# without stalling the Windows loopback pipe, while keeping latency minimal.
-RECV_BUFFER_BYTES = 512 * 1024
+# 128 KiB TCP receive buffer absorbs I-frame bursts while preventing multi-frame Wi-Fi queue buildup
+RECV_BUFFER_BYTES = 128 * 1024
 
 CODEC_H264 = 1
 CODEC_H265 = 2

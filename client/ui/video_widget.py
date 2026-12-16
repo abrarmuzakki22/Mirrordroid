@@ -255,11 +255,15 @@ class VideoWidget(QWidget if PYSIDE_AVAILABLE else object):
         # disconnect banner so it can never cover a healthy session.
         self._overlay_message = None
 
-        # Calculate actual video FPS
+        # Calculate actual video FPS with EMA smoothing to prevent 0.5s boundary jitter
         self._frame_count += 1
         fps_elapsed = now - self._last_fps_calc_time
         if fps_elapsed >= 0.5:
-            self._fps = self._frame_count / fps_elapsed
+            inst_fps = self._frame_count / fps_elapsed
+            if self._fps <= 0.1:
+                self._fps = inst_fps
+            else:
+                self._fps = (0.30 * inst_fps) + (0.70 * self._fps)
             self._frame_count = 0
             self._last_fps_calc_time = now
 
@@ -289,14 +293,17 @@ class VideoWidget(QWidget if PYSIDE_AVAILABLE else object):
         self._device_width = frame.width
         self._device_height = frame.height
 
-        # Calculate latency from socket arrival to render trigger
+        # Calculate latency from socket arrival to render trigger (EMA-smoothed for stability)
         latency_ms = max(0.0, (now - frame.receive_time) * 1000.0)
         self._last_latency_ms = latency_ms
 
+        if not self._latency_samples:
+            self._average_latency_ms = latency_ms
+        else:
+            self._average_latency_ms = (0.15 * latency_ms) + (0.85 * self._average_latency_ms)
         self._latency_samples.append(latency_ms)
         if len(self._latency_samples) > 30:
             self._latency_samples.pop(0)
-        self._average_latency_ms = sum(self._latency_samples) / len(self._latency_samples)
 
         # Trigger immediate repaint for zero-latency presentation
         self.update()
