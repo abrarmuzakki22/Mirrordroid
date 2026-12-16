@@ -319,15 +319,23 @@ class UnifiedWorkspaceWindow(QMainWindow):
     def switch_mode(self, index: int):
         """Switches cleanly between Screen HP (0) and Screen Laptop (1) inside one window."""
         clamped = 1 if index == 1 else 0
-        if clamped == 1 and (self.isFullScreen() or (self.windowState() & Qt.WindowState.WindowFullScreen)):
-            if self._phone_widget is not None and hasattr(self._phone_widget, "_toggle_fullscreen"):
-                self._phone_widget._toggle_fullscreen()
-            else:
-                self.showNormal()
-        self.stack.setCurrentIndex(clamped)
-        self.btn_mode_phone.setChecked(clamped == 0)
-        self.btn_mode_laptop.setChecked(clamped == 1)
-        self._update_top_bar_visibility()
+        if clamped == self.stack.currentIndex():
+            self.btn_mode_phone.setChecked(clamped == 0)
+            self.btn_mode_laptop.setChecked(clamped == 1)
+            return
+        self.stack.setUpdatesEnabled(False)
+        try:
+            if clamped == 1 and (self.isFullScreen() or (self.windowState() & Qt.WindowState.WindowFullScreen)):
+                if self._phone_widget is not None and hasattr(self._phone_widget, "_toggle_fullscreen"):
+                    self._phone_widget._toggle_fullscreen()
+                else:
+                    self.showNormal()
+            self.stack.setCurrentIndex(clamped)
+            self.btn_mode_phone.setChecked(clamped == 0)
+            self.btn_mode_laptop.setChecked(clamped == 1)
+            self._update_top_bar_visibility()
+        finally:
+            self.stack.setUpdatesEnabled(True)
 
     def _on_remote_presence_changed(self, is_online: bool, label: str):
         if is_online:

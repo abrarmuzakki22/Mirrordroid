@@ -1614,9 +1614,26 @@ class RemotePcDialog(QDialog if PYSIDE_AVAILABLE else object):
         return f"{base}/c/{urllib.parse.quote(dev_id)}{key_frag}"
 
     def _refresh_network_state(self):
-        """Polls active LAN IPv4 so switching Wi-Fi updates displayed links & QR automatically."""
-        new_ip = get_local_ip()
-        if new_ip != self.local_ip:
+        """Polls active LAN IPv4 off the UI thread so switching Wi-Fi updates links & QR without stutter."""
+        if getattr(self, "_net_refresh_in_flight", False):
+            return
+        self._net_refresh_in_flight = True
+
+        def _probe_ip():
+            try:
+                new_ip = get_local_ip()
+            except Exception:
+                new_ip = self.local_ip
+            try:
+                QTimer.singleShot(0, self, lambda ip=new_ip: self._apply_network_state(ip))
+            except RuntimeError:
+                self._net_refresh_in_flight = False
+
+        threading.Thread(target=_probe_ip, daemon=True).start()
+
+    def _apply_network_state(self, new_ip: str):
+        self._net_refresh_in_flight = False
+        if new_ip and new_ip != self.local_ip:
             logger.info(f"Network interface changed: {self.local_ip} -> {new_ip}")
             self.local_ip = new_ip
             self._refresh_connection_guide()

@@ -212,6 +212,19 @@ def main():
 
     app = QApplication(sys.argv)
     app.setApplicationName("MirrorDroid")
+    from PySide6.QtCore import Qt
+    for _eff in (
+        Qt.UIEffect.UI_AnimateMenu,
+        Qt.UIEffect.UI_FadeMenu,
+        Qt.UIEffect.UI_AnimateCombo,
+        Qt.UIEffect.UI_AnimateTooltip,
+        Qt.UIEffect.UI_FadeTooltip,
+        Qt.UIEffect.UI_AnimateToolBox,
+    ):
+        try:
+            QApplication.setEffectEnabled(_eff, False)
+        except Exception:
+            pass
 
     # Set application icon across all windows and dialogs
     for icon_candidate in [

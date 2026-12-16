@@ -251,7 +251,7 @@ class DevicePicker(QDialog if PYSIDE_AVAILABLE else object):
     def showEvent(self, event):
         super().showEvent(event)
         self._auto_timer.start()
-        if self.adb.has_active_sessions() or (self.current_serial and ":" not in self.current_serial):
+        if self.current_serial and ":" not in self.current_serial:
             return
         saved_ip = self.settings_manager.current.last_wifi_ip or (
             self.settings_manager.current.last_serial if ":" in self.settings_manager.current.last_serial else ""
@@ -310,42 +310,9 @@ class DevicePicker(QDialog if PYSIDE_AVAILABLE else object):
 
     def _on_auto_refresh(self):
         # Only refresh if the user is not actively typing or interacting.
-        # Passive polling must never run destructive USB recovery while the
-        # dialog is open; explicit refresh still performs full recovery.
-        if self.adb.has_active_sessions():
-            return
+        # Passive polling must never run destructive USB recovery or block the UI thread.
         if not self.ip_input.hasFocus():
-            self.refresh_devices(auto_recover=False)
-            connected = {d.serial for d in self._devices}
-            usb_connected = any(not (":" in d.serial) for d in self._devices)
-
-            # Never auto-connect background Wi-Fi if this window is actively streaming via USB,
-            # which prevents session collisions where USB and Wi-Fi kill each other's server processes.
-            if self.current_serial and ":" not in self.current_serial:
-                return
-
-            # Do not aggressively connect background Wi-Fi if a USB cable is already plugged in
-            # unless the user is specifically viewing the Wi-Fi tab, preventing duplicate-device collisions.
-            is_wifi_tab_active = hasattr(self, 'device_tab_bar') and self.device_tab_bar.currentIndex() == 1
-            if is_wifi_tab_active and not getattr(self, '_is_probing_wifi', False):
-                known = getattr(self.settings_manager.current, 'known_wifi_ips', [])
-                missing = [ip for ip in known if ip and ip not in connected][-3:]
-                if missing:
-                    self._is_probing_wifi = True
-                    def probe_missing():
-                        try:
-                            reconnected = False
-                            for ip in missing:
-                                try:
-                                    self.adb.connect_tcp(ip, timeout=1.0)
-                                    reconnected = True
-                                except Exception:
-                                    pass
-                            if reconnected:
-                                QTimer.singleShot(100, self, lambda: self.refresh_devices(force=True))
-                        finally:
-                            self._is_probing_wifi = False
-                    threading.Thread(target=probe_missing, daemon=True).start()
+            self.refresh_devices(auto_recover=False, skip_if_active=True)
 
     def _init_ui(self):
         root = QVBoxLayout(self)
@@ -543,18 +510,20 @@ class DevicePicker(QDialog if PYSIDE_AVAILABLE else object):
         self.connection_stack.setCurrentIndex(index)
         self.usb_tab_btn.setChecked(index == 0)
         self.wifi_tab_btn.setChecked(index == 1)
-        if index == 1:
-            has_wifi = any(":" in d.serial for d in self._devices)
-            if not has_wifi:
-                QTimer.singleShot(150, self._on_scan_lan)
 
-    def refresh_devices(self, force: bool = False, auto_recover: bool = True):
+    def refresh_devices(self, force: bool = False, auto_recover: bool = True, skip_if_active: bool = False):
         """Scans for ADB devices asynchronously off the UI thread to keep screen/menu switches instant."""
         if self._refresh_in_flight and not force:
             return
         self._refresh_in_flight = True
 
         def _worker():
+            if skip_if_active and self.adb.has_active_sessions():
+                try:
+                    QTimer.singleShot(0, self, lambda: setattr(self, "_refresh_in_flight", False))
+                except RuntimeError:
+                    pass
+                return
             try:
                 new_devices = self.adb.list_devices(auto_recover=auto_recover)
             except Exception:
