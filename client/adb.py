@@ -114,6 +114,7 @@ class AdbManager:
         self._last_daemon_restart = float("-inf")
         self._last_hard_reset = float("-inf")
         self._daemon_restart_lock = threading.Lock()
+        self.last_unpaired_mdns_targets: list[str] = []
 
     @property
     def adb_path(self) -> str:
@@ -960,6 +961,7 @@ class AdbManager:
         import concurrent.futures
 
         connected = []
+        unpaired_mdns = []
 
         # 1. First query mDNS discovery (Android 11+ Wireless Debugging)
         mdns_targets = self.discover_mdns_services(timeout=2)
@@ -970,6 +972,10 @@ class AdbManager:
                     connected.append(target)
             except Exception as e:
                 logger.warning(f"Found mDNS target {target} but ADB connect failed: {e}")
+                if target not in unpaired_mdns:
+                    unpaired_mdns.append(target)
+
+        self.last_unpaired_mdns_targets = unpaired_mdns
 
         # 2. Determine local host IP and probe subnet for port 5555
         local_ip = None
