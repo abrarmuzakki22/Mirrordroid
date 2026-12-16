@@ -448,24 +448,9 @@ class DevicePicker(QDialog if PYSIDE_AVAILABLE else object):
         self.wifi_quick_switch_btn.setObjectName("secondary")
         self.wifi_quick_switch_btn.setToolTip("Jika HP sedang terhubung kabel USB, aktifkan mode Wi-Fi seketika")
         self.wifi_quick_switch_btn.clicked.connect(self._on_quick_enable_from_usb)
-        self.pair_btn = QPushButton("⌁  Pair Kode")
-        self.pair_btn.setObjectName("secondary")
-        self.pair_btn.setToolTip("Pair dengan Android 11+ Wireless Debugging code")
-        self.pair_btn.clicked.connect(self._on_pair_clicked)
         wifi_actions.addWidget(self.scan_lan_btn)
         wifi_actions.addWidget(self.wifi_quick_switch_btn)
-        wifi_actions.addWidget(self.pair_btn)
         wifi_layout.addLayout(wifi_actions)
-
-        wifi_guide = QLabel(
-            "Panduan Pengguna Baru (Semua HP Android): Keamanan Android 11+ mewajibkan otorisasi 1x "
-            "untuk PC baru agar koneksi Wi-Fi tidak ditolak. Tanpa kabel USB: aktifkan Wireless Debugging "
-            "di Opsi Developer HP → 'Pair device with pairing code' → klik 'Pair Kode'. "
-            "Setelah terhubung sekali, jaringan & HP akan otomatis terdeteksi."
-        )
-        wifi_guide.setObjectName("hint")
-        wifi_guide.setWordWrap(True)
-        wifi_layout.addWidget(wifi_guide)
         self.connection_stack.addWidget(wifi_page)
         root.addWidget(self.connection_stack, 0)
 
@@ -610,23 +595,10 @@ class DevicePicker(QDialog if PYSIDE_AVAILABLE else object):
             self.dual_all_btn.setVisible(False)
 
         if not self._devices:
-            unpaired = getattr(self.adb, "last_unpaired_mdns_targets", [])
-            if unpaired:
-                empty_msg = (
-                    f"HP ditemukan di Wi-Fi ({', '.join(unpaired)}), tetapi koneksi ditolak karena PC ini belum di-pair.\n\n"
-                    "Alasan: Sistem keamanan Android 11+ mewajibkan otorisasi 1x untuk PC baru.\n"
-                    "• Tanpa kabel USB: Buka tab Wi-Fi (LAN) → klik 'Pair Kode' lalu masukkan kode dari Wireless Debugging HP.\n"
-                    "• Atau colok kabel USB 1x → tekan 'Allow USB debugging' di layar HP."
-                )
-            else:
-                empty_msg = (
-                    "Belum ada perangkat terdeteksi (berlaku untuk semua merek HP Android)\n\n"
-                    "Panduan pengguna baru (cukup 1x untuk PC baru — aturan keamanan Android):\n"
-                    "1. Tanpa kabel USB (Android 11+): Aktifkan Wireless Debugging di Opsi Developer HP, "
-                    "lalu buka tab Wi-Fi (LAN) → klik 'Pair Kode' dan masukkan kode pairing.\n"
-                    "2. Via kabel USB: Colok kabel data USB → pilih mode Transfer File/MTP → tekan 'Allow USB debugging' di HP.\n"
-                    "Setelah terhubung sekali, perangkat akan otomatis terdeteksi di jaringan yang sama."
-                )
+            empty_msg = (
+                "Belum ada perangkat terdeteksi\n\n"
+                "Hubungkan kabel data USB atau aktifkan Wireless Debugging di HP pada jaringan Wi-Fi yang sama."
+            )
             item = QListWidgetItem(empty_msg)
             item.setFlags(Qt.ItemFlag.NoItemFlags)
             self.list_widget.addItem(item)
@@ -835,36 +807,11 @@ class DevicePicker(QDialog if PYSIDE_AVAILABLE else object):
                 "Pilih perangkat pada daftar di bawah lalu klik 'Hubungkan Device'."
             )
         elif success:
-            unpaired = getattr(self.adb, "last_unpaired_mdns_targets", [])
-            if unpaired:
-                self.ip_input.setText(unpaired[0])
-                self.refresh_devices(force=True)
-                box = QMessageBox(self)
-                box.setIcon(QMessageBox.Icon.Information)
-                box.setWindowTitle("HP Ditemukan — Perlu Pair 1 Kali")
-                box.setText(
-                    f"HP terdeteksi di jaringan Wi-Fi ({', '.join(unpaired)}), tetapi ditolak karena PC ini belum di-pair.\n\n"
-                    "Kenapa? Sistem keamanan Android 11+ mewajibkan verifikasi kunci PC minimal 1 kali untuk PC baru. "
-                    "Setelah di-pair sekali, HP akan otomatis terdeteksi di jaringan yang sama tanpa perlu pairing ulang.\n\n"
-                    "Tanpa kabel USB:\n"
-                    "1. Di HP buka Opsi Developer → Wireless Debugging → 'Pair device with pairing code'.\n"
-                    "2. Klik tombol 'Pair Kode Sekarang' di bawah lalu masukkan Port & Kode 6 digit."
-                )
-                pair_now_btn = box.addButton("Pair Kode Sekarang", QMessageBox.ButtonRole.AcceptRole)
-                box.addButton("Tutup", QMessageBox.ButtonRole.RejectRole)
-                box.exec()
-                if box.clickedButton() == pair_now_btn:
-                    self._on_pair_clicked()
-            else:
-                QMessageBox.information(
-                    self, "Pindai Wi-Fi (LAN)",
-                    "Belum ada perangkat Android yang merespons di jaringan Wi-Fi ini.\n\n"
-                    "Panduan pengguna baru (berlaku untuk semua HP Android):\n"
-                    "1. Pastikan HP dan PC berada di jaringan Wi-Fi yang sama.\n"
-                    "2. Tanpa kabel USB (Android 11+): Aktifkan 'Wireless Debugging' di Opsi Developer HP, "
-                    "lalu gunakan 'Pair Kode' 1x untuk mengenalkan PC ini ke HP (aturan keamanan Android).\n"
-                    "3. Atau colok kabel USB 1x → izinkan USB Debugging → klik 'Aktifkan dari USB Tercolok'."
-                )
+            QMessageBox.information(
+                self, "Pindai Wi-Fi (LAN)",
+                "Belum ada perangkat Android yang merespons di jaringan Wi-Fi ini.\n\n"
+                "Pastikan HP dan PC berada di jaringan Wi-Fi yang sama, atau hubungkan via kabel USB lalu klik 'Aktifkan dari USB Tercolok'."
+            )
         else:
             QMessageBox.warning(self, "LAN Scan Error", f"Scan error: {error}")
 
@@ -948,82 +895,6 @@ class DevicePicker(QDialog if PYSIDE_AVAILABLE else object):
             self.refresh_devices(force=True)
         else:
             QMessageBox.critical(self, "Connection Failed", f"Could not connect to {target}:\n{error}")
-
-    def _on_pair_clicked(self):
-        """Shows pairing dialog for Android 11+ Wireless Debugging."""
-        dlg = QDialog(self)
-        dlg.setWindowTitle("Pair Wireless Device (Android 11+)")
-        dlg.setStyleSheet(DARK_THEME_STYLE)
-        dlg.setMinimumWidth(380)
-
-        layout = QVBoxLayout(dlg)
-        layout.setSpacing(12)
-        layout.setContentsMargins(16, 16, 16, 16)
-
-        info = QLabel(
-            "On your phone, go to Developer Options > Wireless Debugging > "
-            "'Pair device with pairing code'. Enter the shown IP:Port and 6-digit code."
-        )
-        info.setWordWrap(True)
-        layout.addWidget(info)
-
-        target_input = QLineEdit()
-        target_input.setPlaceholderText("IP and Port (e.g. 192.168.1.5:41235)")
-        # Pre-fill IP if known
-        current_ip = self.ip_input.text().strip().split(":")[0]
-        if current_ip:
-            target_input.setText(f"{current_ip}:")
-        layout.addWidget(target_input)
-
-        code_input = QLineEdit()
-        code_input.setPlaceholderText("6-digit Pairing Code (e.g. 123456)")
-        layout.addWidget(code_input)
-
-        btn_row = QHBoxLayout()
-        btn_row.addStretch()
-        cancel = QPushButton("Cancel")
-        cancel.clicked.connect(dlg.reject)
-        pair = QPushButton("Pair Device")
-        pair.setObjectName("primary")
-
-        def do_pair():
-            tgt = target_input.text().strip()
-            code = code_input.text().strip()
-            if not tgt or not code:
-                QMessageBox.warning(dlg, "Missing Information", "Please enter both IP:Port and Pairing Code.")
-                return
-            pair.setEnabled(False)
-            pair.setText("Pairing...")
-
-            def pair_worker():
-                try:
-                    self.adb.pair_device(tgt, code)
-                    QTimer.singleShot(0, dlg, lambda: on_pair_done(True, tgt, ""))
-                except Exception as e:
-                    err = str(e)
-                    QTimer.singleShot(0, dlg, lambda: on_pair_done(False, tgt, err))
-
-            threading.Thread(target=pair_worker, daemon=True).start()
-
-        def on_pair_done(ok: bool, tgt: str, err: str):
-            pair.setEnabled(True)
-            pair.setText("Pair Device")
-            if ok:
-                QMessageBox.information(
-                    dlg, "Pairing Succeeded",
-                    f"Device paired successfully with {tgt}!\nNow enter the main connection port on Developer Options and click Connect Wi-Fi."
-                )
-                dlg.accept()
-                self.refresh_devices(force=True)
-            else:
-                QMessageBox.critical(dlg, "Pairing Failed", f"Pairing failed:\n{err}")
-
-        pair.clicked.connect(do_pair)
-        btn_row.addWidget(cancel)
-        btn_row.addWidget(pair)
-        layout.addLayout(btn_row)
-
-        dlg.exec()
 
     def _on_remote_pc_clicked(self):
         """Switches to Remote PC view in unified shell, or opens modal dialog standalone."""
