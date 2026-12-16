@@ -127,12 +127,16 @@ def build_package():
         subprocess.run(["taskkill", "/F", "/IM", "adb.exe"], capture_output=True)
         time.sleep(1.2)
 
+    stage_dist = os.path.join(project_root, "dist_stage")
+    dist_dir = os.path.join(project_root, "dist", "MirrorDroid")
+
     print(f"\nBuilding MirrorDroid from {spec_path}...")
     cmd = [
         sys.executable,
         "-m", "PyInstaller",
         "--noconfirm",
         "--clean",
+        "--distpath", stage_dist,
         spec_path,
     ]
 
@@ -141,8 +145,38 @@ def build_package():
         print("\nERROR: PyInstaller build failed!")
         sys.exit(result.returncode)
 
-    dist_dir = os.path.join(project_root, "dist", "MirrorDroid")
-    post_build_sync(dist_dir)
+    staged_dir = os.path.join(stage_dist, "MirrorDroid")
+    post_build_sync(staged_dir)
+
+    # Sync contents into dist/MirrorDroid without deleting the root directory handle
+    # (prevents WinError 32 if Windows Explorer or a terminal has dist/MirrorDroid open).
+    os.makedirs(dist_dir, exist_ok=True)
+    for entry in os.listdir(dist_dir):
+        entry_path = os.path.join(dist_dir, entry)
+        if os.path.isdir(entry_path) and not os.path.islink(entry_path):
+            shutil.rmtree(entry_path, ignore_errors=True)
+        else:
+            try:
+                os.remove(entry_path)
+            except OSError:
+                pass
+    shutil.copytree(staged_dir, dist_dir, dirs_exist_ok=True)
+    shutil.rmtree(stage_dist, ignore_errors=True)
+
+    # Maintain root MirrorDroid.exe and _internal junction so running from project root works cleanly
+    try:
+        root_exe = os.path.join(project_root, "MirrorDroid.exe")
+        shutil.copy2(os.path.join(dist_dir, "MirrorDroid.exe"), root_exe)
+        root_internal = os.path.join(project_root, "_internal")
+        target_internal = os.path.join(dist_dir, "_internal")
+        if not os.path.exists(root_internal):
+            if os.name == "nt":
+                subprocess.run(["cmd", "/c", "mklink", "/J", root_internal, target_internal], capture_output=True)
+            else:
+                os.symlink(target_internal, root_internal)
+    except Exception as e:
+        print(f"  [NOTE] Root shortcut/junction sync notice: {e}")
+
     print(f"\n[OK] Build successful! Standalone distribution located at:\n  {dist_dir}\n")
 
 

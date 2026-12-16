@@ -20,14 +20,14 @@ PTS_FLAG_CONFIG = 1 << 63
 PTS_FLAG_KEYFRAME = 1 << 62
 PTS_MASK = (1 << 62) - 1
 
-# Generous stall timeout so heavy app launches and window transitions on the phone
-# do not trigger premature disconnects (heartbeats are sent every 1.0s).
-STALL_TIMEOUT = 15.0
+# Generous stall timeout so heavy app launches, Wi-Fi jitter, and window transitions
+# on the phone do not trigger premature disconnects (heartbeats are sent every 1.0s).
+STALL_TIMEOUT = 30.0
 RECV_TIMEOUT = 1.0
 
-# Compact 64 KiB TCP receive buffer to eliminate stale packet latency in OS kernel pipe.
-# Combined with TCP_NODELAY, this keeps queued video delay under ~15ms and keeps A/V in tight sync.
-RECV_BUFFER_BYTES = 64 * 1024
+# 512 KiB TCP receive buffer to absorb high-bitrate I-frame bursts over USB ADB forwards
+# without stalling the Windows loopback pipe, while keeping latency minimal.
+RECV_BUFFER_BYTES = 512 * 1024
 
 CODEC_H264 = 1
 CODEC_H265 = 2
@@ -105,9 +105,10 @@ class VideoStreamReader:
                         sock.ioctl(socket.SIO_KEEPALIVE_VALS, (1, 30000, 2000))
                 except OSError:
                     pass
-                # Cap socket receive buffer to keep queued video under ~0.1s
+                # Cap socket receive & send buffers to absorb video bursts over USB ADB forward
                 try:
                     sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, self.RECV_BUFFER_BYTES)
+                    sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, self.RECV_BUFFER_BYTES)
                 except Exception:
                     pass
                 # Short recv timeout so a stalled tunnel is detected promptly;
@@ -146,9 +147,9 @@ class VideoStreamReader:
         logger.info(f"Handshake: {device_name} {width}x{height} codec={codec_id}")
         return handshake
 
-    def read_handshake(self) -> VideoHandshake:
+    def read_handshake(self, timeout_sec: Optional[float] = None) -> VideoHandshake:
         """Reads and parses the 69-byte video handshake."""
-        data = self._read_exact(HANDSHAKE_SIZE)
+        data = self._read_exact(HANDSHAKE_SIZE, timeout_sec=timeout_sec)
         if not data or len(data) < HANDSHAKE_SIZE:
             raise ConnectionError(f"Incomplete video handshake received ({len(data) if data else 0}/{HANDSHAKE_SIZE} bytes)")
         return self._parse_handshake(data)
@@ -163,11 +164,12 @@ class VideoStreamReader:
         """
         start_time = time.time()
         last_error = None
+        per_try_timeout = min(timeout, 3.0)
         while time.time() - start_time < timeout:
             try:
                 self.close()
-                self.connect(timeout=2.0, retries=1)
-                handshake = self.read_handshake()
+                self.connect(timeout=per_try_timeout, retries=1)
+                handshake = self.read_handshake(timeout_sec=per_try_timeout)
                 if handshake:
                     return handshake
             except Exception as e:
@@ -251,17 +253,18 @@ class VideoStreamReader:
                 pass
             logger.info("Video socket closed.")
 
-    def _read_exact(self, n: int) -> Optional[bytes]:
+    def _read_exact(self, n: int, timeout_sec: Optional[float] = None) -> Optional[bytes]:
         """
         Reads exactly n bytes from the socket.
         Handles TCP fragmentation (partial reads).
-        Raises ConnectionError if the stream goes silent for STALL_TIMEOUT.
+        Raises ConnectionError if the stream goes silent for timeout_sec (or STALL_TIMEOUT).
         Returns None if the connection is closed.
         """
         if self._closed or self._socket is None:
             return None
         data = bytearray()
         remaining = n
+        limit = timeout_sec if timeout_sec is not None else self.STALL_TIMEOUT
 
         while remaining > 0:
             try:
@@ -272,12 +275,17 @@ class VideoStreamReader:
             except socket.timeout:
                 if self._closed:
                     return None
-                if time.monotonic() - self._last_data_time >= self.STALL_TIMEOUT:
+                if time.monotonic() - self._last_data_time >= limit:
                     raise ConnectionError(
-                        f"no data received for {self.STALL_TIMEOUT:.0f}s "
+                        f"no data received for {limit:.0f}s "
                         "(ADB tunnel or device encoder stalled)"
                     )
                 continue
+            except (BlockingIOError, InterruptedError):
+                if not self._closed and (time.monotonic() - self._last_data_time) < limit:
+                    time.sleep(0.015)
+                    continue
+                return None
             except (ConnectionError, OSError):
                 return None
 
@@ -368,6 +376,7 @@ class ControlSocketReader:
     # Reverse channel message types
     TYPE_CLIPBOARD = 0
     TYPE_DEVICE_ROTATED = 1
+    TYPE_SCREEN_POWER_STATE = 2
 
     MAX_CLIPBOARD_SIZE = 262_144  # 256 KiB
 
@@ -377,9 +386,11 @@ class ControlSocketReader:
         self._socket: Optional[socket.socket] = None
         self._running = False
         self._closed = False
+        self._last_data_time = time.monotonic()
         self._thread: Optional[threading.Thread] = None
         self.on_clipboard: Optional[Callable[[str], None]] = None
         self.on_device_rotated: Optional[Callable[[int, int], None]] = None
+        self.on_screen_power_state: Optional[Callable[[int], None]] = None
 
     def connect(self, timeout: float = 10.0, retries: int = 30,
                 retry_delay: float = 0.3):
@@ -430,6 +441,8 @@ class ControlSocketReader:
                     self._handle_clipboard()
                 elif msg_type == self.TYPE_DEVICE_ROTATED:
                     self._handle_device_rotated()
+                elif msg_type == self.TYPE_SCREEN_POWER_STATE:
+                    self._handle_screen_power_state()
                 else:
                     logger.warning(f"Unknown reverse message type: {msg_type}")
                     break  # Can't recover — unknown message length
@@ -468,6 +481,16 @@ class ControlSocketReader:
         if self.on_device_rotated:
             self.on_device_rotated(width, height)
 
+    def _handle_screen_power_state(self):
+        """Handles a SCREEN_POWER_STATE reverse message (1 byte: mode)."""
+        data = self._read_exact(1)
+        if data is None:
+            return
+        mode = data[0]
+        logger.info(f"Device screen power state updated: {mode}")
+        if self.on_screen_power_state:
+            self.on_screen_power_state(mode)
+
     def _read_exact(self, n: int) -> Optional[bytes]:
         """Reads exactly n bytes."""
         if self._closed or self._socket is None:
@@ -484,10 +507,16 @@ class ControlSocketReader:
                 if self._closed or not self._running:
                     return None
                 continue
+            except (BlockingIOError, InterruptedError):
+                if self._closed or not self._running:
+                    return None
+                time.sleep(0.015)
+                continue
             except (ConnectionError, OSError):
                 return None
             if not chunk:
                 return None
+            self._last_data_time = time.monotonic()
             data.extend(chunk)
             remaining -= len(chunk)
 

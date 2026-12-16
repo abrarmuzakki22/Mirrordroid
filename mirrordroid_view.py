@@ -170,6 +170,14 @@ def main():
         help="Run in demo/mock mode with synthetic 60 FPS live video and audio stream",
     )
     parser.add_argument(
+        "--remote-pc", action="store_true",
+        help="Launch Unified Workspace pre-selected on Remote PC (Screen Laptop) tab",
+    )
+    parser.add_argument(
+        "--background", action="store_true",
+        help="Run silently in Windows System Tray with automatic Remote PC availability",
+    )
+    parser.add_argument(
         "--verbose", "-v", action="store_true",
         help="Enable verbose debug logging",
     )
@@ -216,6 +224,14 @@ def main():
             app.setWindowIcon(QIcon(icon_candidate))
             break
 
+    from client.ui.unified_shell import UnifiedWorkspaceWindow, try_notify_running_instance
+
+    ipc_cmd = "PING" if args.background else ("SHOW_REMOTE" if args.remote_pc else "SHOW_PHONE")
+    if try_notify_running_instance(ipc_cmd):
+        sys.exit(0)
+
+    app.setQuitOnLastWindowClosed(False)
+
     from client.settings import SettingsManager
     settings_mgr = SettingsManager()
     saved = settings_mgr.load()
@@ -232,9 +248,49 @@ def main():
         audio_enabled = saved.audio_enabled  # True by default
     audio_dup = False if args.audio_dup is False else saved.audio_dup
 
-    # Demo / Mock Mode helper
-    def run_demo():
-        print("\n  [MirrorDroid] Starting in DEMO mode with synthetic 60 FPS live stream...\n")
+    adb = AdbManager()
+    active_serial = args.serial
+    server_process = None
+    workspace_ref = None
+    cleanup_done = False
+
+    def cleanup():
+        nonlocal server_process, cleanup_done
+        if cleanup_done:
+            return
+        cleanup_done = True
+        logger.info("Cleaning up MirrorDroid session...")
+        if workspace_ref is not None:
+            try:
+                workspace_ref.remote_panel.shutdown_service()
+            except Exception:
+                pass
+        if active_serial:
+            try:
+                adb.kill_server(active_serial)
+                adb.remove_all_forwards(active_serial)
+            except Exception:
+                pass
+        if server_process:
+            try:
+                server_process.terminate()
+                server_process.wait(timeout=2)
+            except Exception:
+                try:
+                    server_process.kill()
+                except Exception:
+                    pass
+            server_process = None
+
+    atexit.register(cleanup)
+
+    def sigint_handler(sig, frame):
+        cleanup()
+        sys.exit(0)
+    signal.signal(signal.SIGINT, sigint_handler)
+
+    def create_demo_window(on_switch_to_remote_pc=None):
+        print("\n  [MirrorDroid] Starting DEMO mode inside Unified Workspace...\n")
         from client.mock import MockMirrorDroidServer
         mock_server = MockMirrorDroidServer(
             host="127.0.0.1",
@@ -267,391 +323,132 @@ def main():
             except Exception as e:
                 logger.warning(f"Could not connect demo audio: {e}")
 
-        window = MainWindow(
+        return MainWindow(
             handshake=handshake,
             reader=reader,
             controller=controller,
             audio_reader=audio_reader,
             audio_handshake=audio_handshake,
+            on_switch_to_remote_pc=on_switch_to_remote_pc,
+            embedded_in_workspace=True,
         )
-        window.show()
-        sys.exit(app.exec())
 
-    if args.demo:
-        run_demo()
+    def create_phone_window(target_serial: str, extra_serials=None, on_switch_to_remote_pc=None):
+        nonlocal active_serial, server_process
+        active_serial = target_serial
+        serial = target_serial
 
-    # Real Device Mode
-    adb = AdbManager()
-    serial = args.serial
-    server_process = None
+        cur_audio_enabled = not args.no_audio and (args.audio or settings_mgr.current.audio_enabled)
+        cur_audio_dup = False if args.audio_dup is False else settings_mgr.current.audio_dup
 
-    cleanup_done = False
-
-    def cleanup():
-        nonlocal server_process, cleanup_done
-        if cleanup_done:
-            return
-        cleanup_done = True
-        logger.info("Cleaning up MirrorDroid session...")
-        if serial:
-            try:
-                adb.kill_server(serial)
-                adb.remove_all_forwards(serial)
-            except Exception:
-                pass
-        if server_process:
-            try:
-                server_process.terminate()
-                server_process.wait(timeout=2)
-            except Exception:
-                try:
-                    server_process.kill()
-                except Exception:
-                    pass
-            server_process = None
-
-    atexit.register(cleanup)
-
-    # Graceful Ctrl+C handling
-    def sigint_handler(sig, frame):
-        cleanup()
-        sys.exit(0)
-    signal.signal(signal.SIGINT, sigint_handler)
-
-    try:
-        # Step 1: Ensure ADB
-        print("[1/5] Checking ADB...")
-        adb.ensure_adb()
-        adb.start_server()
-
-        # Step 2: Device selection
-        extra_serials = []
-        if not serial:
-            # Reconnect all known wireless devices so multi-device setups are detected immediately
-            if hasattr(settings_mgr.current, 'known_wifi_ips'):
-                for saved_ip in settings_mgr.current.known_wifi_ips:
-                    try:
-                        adb.connect_tcp(saved_ip, timeout=2)
-                    except Exception:
-                        pass
-
-            devices = adb.list_devices(auto_recover=True)
-            ready_devices = [d for d in devices if d.state == DeviceState.DEVICE]
-
-            if len(ready_devices) == 1:
-                serial = ready_devices[0].serial
-                print(f"[2/5] Auto-selected device: {serial} ({ready_devices[0].display_name})")
-            else:
-                picker = DevicePicker(adb)
-                if picker.exec() != DevicePicker.DialogCode.Accepted:
-                    print("Device selection cancelled. Exiting.")
-                    sys.exit(0)
-                if picker.is_demo_requested:
-                    run_demo()
-                if picker.is_open_all_requested and getattr(picker, 'all_ready_devices', None):
-                    serial = picker.all_ready_devices[0].serial
-                    extra_serials = [d.serial for d in picker.all_ready_devices[1:]]
-                    print(f"[2/5] Dual screen: launching {serial} and {len(extra_serials)} other device(s)")
-                elif picker.selected_device:
-                    serial = picker.selected_device.serial
-                    if picker.is_dual_screen_requested and getattr(picker, 'all_ready_devices', None):
-                        extra_serials = [d.serial for d in picker.all_ready_devices if d.serial != serial][:1]
-                    print(f"[2/5] Selected device from picker: {serial}")
-                else:
-                    print("No device selected. Exiting.")
-                    sys.exit(0)
-
-        # Sync audio preferences from settings manager
-        audio_enabled = not args.no_audio and (args.audio or settings_mgr.current.audio_enabled)
-        audio_dup = False if args.audio_dup is False else settings_mgr.current.audio_dup
-
-        # Save last used serial and Wi-Fi IP
         settings_mgr.current.last_serial = serial
         if ":" in serial:
             settings_mgr.current.last_wifi_ip = serial
         settings_mgr.save()
 
-        # Steps 3-5: push the server, set up forwards, launch it, and wait for
-        # the video handshake. USB can re-enumerate for a second right after
-        # the host daemon starts; retry a few times instead of aborting startup.
-        server_jar = find_server_jar()
-        actual_video_port = None
-        actual_control_port = None
-        actual_audio_port = None
-        reader = None
-        handshake = None
-        last_start_error = None
+        try:
+            adb.ensure_adb()
+            adb.start_server()
+            server_jar = find_server_jar()
+            actual_video_port = None
+            actual_control_port = None
+            actual_audio_port = None
+            reader = None
+            handshake = None
+            last_start_error = None
+            direct_lan_connected = False
+            is_wifi_device = ":" in serial
+            target_ip = serial.split(":")[0] if is_wifi_device else None
+            device = None
 
-        for start_attempt in range(1, 4):
-            try:
-                device = adb.wait_for_device(serial, timeout=6.0)
-                if device is None:
-                    raise ConnectionError(
-                        f"{serial} is not visible via ADB — check the USB cable"
-                    )
-                if device.state != DeviceState.DEVICE:
-                    raise ConnectionError(
-                        f"{serial} is {device.state.value}: {device.state_message}"
-                    )
-
-                print(f"[3/5] Pushing server JAR (attempt {start_attempt}/3)...")
-                adb.push_server(serial, server_jar)
-
-                print("[4/5] Setting up port forwards...")
-                is_wifi_device = ":" in serial or (device and device.is_wifi)
-                target_ip = serial.split(":")[0] if is_wifi_device else None
-
-                video_port_alloc, control_port_alloc, audio_port_alloc = allocate_device_ports(serial, adb)
-
+            for start_attempt in range(1, 4):
                 try:
-                    actual_video_port = adb.forward(serial, video_port_alloc, adb.SOCKET_NAME_VIDEO)
-                except Exception as fe:
-                    if is_wifi_device:
-                        logger.warning(f"ADB video forward skipped on Wi-Fi ({fe}), relying on Direct LAN")
-                        actual_video_port = video_port_alloc
-                    else:
-                        raise
+                    device = adb.wait_for_device(serial, timeout=6.0)
+                    if device is None:
+                        raise ConnectionError(f"{serial} is not visible via ADB — check the USB cable")
+                    if device.state != DeviceState.DEVICE:
+                        raise ConnectionError(f"{serial} is {device.state.value}: {device.state_message}")
 
-                actual_control_port = None
-                if not args.no_control:
+                    adb.push_server(serial, server_jar)
+
+                    is_wifi_device = ":" in serial or (device and device.is_wifi)
+                    target_ip = serial.split(":")[0] if is_wifi_device else None
+
+                    video_port_alloc, control_port_alloc, audio_port_alloc = allocate_device_ports(serial, adb)
+
                     try:
-                        actual_control_port = adb.forward(serial, control_port_alloc, adb.SOCKET_NAME_CONTROL)
+                        actual_video_port = adb.forward(serial, video_port_alloc, adb.SOCKET_NAME_VIDEO)
                     except Exception as fe:
                         if is_wifi_device:
-                            logger.warning(f"ADB control forward skipped on Wi-Fi ({fe}), relying on Direct LAN")
-                            actual_control_port = control_port_alloc
+                            actual_video_port = video_port_alloc
                         else:
                             raise
 
-                actual_audio_port = None
-                try:
-                    actual_audio_port = adb.forward(serial, audio_port_alloc, adb.SOCKET_NAME_AUDIO)
-                except Exception as fe:
-                    if is_wifi_device:
-                        logger.info(f"ADB audio forward skipped on Wi-Fi ({fe}), relying on Direct LAN port {audio_port_alloc}")
-                        actual_audio_port = None
-                    else:
-                        logger.warning(f"ADB audio forward failed: {fe}")
+                    actual_control_port = None
+                    if not args.no_control:
+                        try:
+                            actual_control_port = adb.forward(serial, control_port_alloc, adb.SOCKET_NAME_CONTROL)
+                        except Exception:
+                            if is_wifi_device:
+                                actual_control_port = control_port_alloc
+                            else:
+                                raise
 
-                print("[5/5] Launching server on Android device...")
-                adb.kill_server(serial)
-                time.sleep(0.8)
-                server_process = adb.launch_server(
-                    serial,
-                    max_size=max_size,
-                    bit_rate=bit_rate,
-                    max_fps=max_fps,
-                    control=not args.no_control,
-                    audio=audio_enabled,
-                    audio_codec=args.audio_codec,
-                    audio_dup=audio_dup,
-                    audio_source=settings_mgr.current.audio_source,
-                )
-                time.sleep(0.6)
-
-                if server_process.poll() is not None:
+                    actual_audio_port = None
                     try:
-                        stdout, stderr = server_process.communicate(timeout=2)
-                        stdout = stdout.decode('utf-8', errors='replace') if stdout else ''
-                        stderr = stderr.decode('utf-8', errors='replace') if stderr else ''
+                        actual_audio_port = adb.forward(serial, audio_port_alloc, adb.SOCKET_NAME_AUDIO)
                     except Exception:
-                        stdout, stderr = '', ''
-                    print(f"Server exited unexpectedly!\nstdout: {stdout}\nstderr: {stderr}")
-                    if PYSIDE_AVAILABLE and app:
-                        QMessageBox.critical(None, "MirrorDroid - Server Error", f"Server exited unexpectedly!\n\n{stderr or stdout}")
-                    sys.exit(1)
+                        actual_audio_port = None
 
-                # Video Reader Connection:
-                # Direct LAN TCP check: If serial is Wi-Fi (IP:port), try connecting
-                # directly to the phone's LAN IP on port 27183 for zero-overhead streaming!
-                is_wifi_device = ":" in serial or (device and device.is_wifi)
-                target_ip = serial.split(":")[0] if is_wifi_device else None
-                direct_lan_connected = False
+                    adb.kill_server(serial)
+                    time.sleep(0.8)
+                    server_process = adb.launch_server(
+                        serial,
+                        max_size=max_size,
+                        bit_rate=bit_rate,
+                        max_fps=max_fps,
+                        control=not args.no_control,
+                        audio=cur_audio_enabled,
+                        audio_codec=args.audio_codec,
+                        audio_dup=cur_audio_dup,
+                        audio_source=settings_mgr.current.audio_source,
+                    )
+                    time.sleep(0.6)
 
-                if is_wifi_device and target_ip:
-                    direct_reader = None
-                    try:
-                        logger.info(f"Probing Direct LAN connection to {target_ip}:{VIDEO_LOCAL_PORT}...")
-                        direct_reader = VideoStreamReader(host=target_ip, port=VIDEO_LOCAL_PORT)
-                        handshake = direct_reader.connect_and_read_handshake(timeout=5.0)
-                        reader = direct_reader
-                        direct_lan_connected = True
-                        logger.info("Direct LAN streaming active (ultra-low latency mode, bypassing ADB tunnel)!")
-                    except Exception as e:
-                        if direct_reader:
-                            try:
-                                direct_reader.close()
-                            except Exception:
-                                pass
-                        logger.info(f"Direct LAN probe failed ({e}), using ADB tunnel fallback")
+                    if server_process.poll() is not None:
+                        raise ConnectionError("MirrorDroid Android server exited unexpectedly.")
 
-                if not direct_lan_connected:
-                    reader = VideoStreamReader(host="127.0.0.1", port=actual_video_port)
-                    handshake = reader.connect_and_read_handshake(timeout=15.0)
-                break
-            except (AdbError, ConnectionError) as e:
-                last_start_error = e
-                logger.warning(f"Startup attempt {start_attempt}/3 failed: {e}")
-                if reader is not None:
-                    reader.close()
-                    reader = None
-                if start_attempt < 3:
-                    time.sleep(1.0)
-        else:
-            raise last_start_error
+                    if is_wifi_device and target_ip:
+                        direct_reader = None
+                        try:
+                            direct_reader = VideoStreamReader(host=target_ip, port=VIDEO_LOCAL_PORT)
+                            handshake = direct_reader.connect_and_read_handshake(timeout=5.0)
+                            reader = direct_reader
+                            direct_lan_connected = True
+                        except Exception:
+                            if direct_reader:
+                                try:
+                                    direct_reader.close()
+                                except Exception:
+                                    pass
 
-        # Optional control connection
-        controller = None
-        if not args.no_control:
-            if direct_lan_connected and target_ip:
-                try:
-                    from client.control_manager import ControlManager
-                    controller = ControlManager(host=target_ip, port=CONTROL_LOCAL_PORT)
-                    controller.connect(timeout=3.0)
-                    if not controller.is_connected:
-                        controller.close()
-                        controller = None
-                except Exception:
-                    controller = None
-            if controller is None and actual_control_port:
-                try:
-                    from client.control_manager import ControlManager
-                    controller = ControlManager(host="127.0.0.1", port=actual_control_port)
-                    controller.connect(timeout=5.0)
-                except Exception as e:
-                    logger.warning(f"Could not connect control manager: {e}")
-
-        # Optional audio connection (Direct LAN Wi-Fi or USB ADB forward)
-        audio_reader = None
-        audio_handshake = None
-        if audio_enabled:
-            # 1. Try Direct Wi-Fi LAN audio connection first if target_ip is known
-            if target_ip:
-                try:
-                    from client.audio import AudioStreamReader
-                    audio_reader = AudioStreamReader(host=target_ip, port=AUDIO_LOCAL_PORT)
-                    audio_handshake = audio_reader.connect_and_read_handshake(timeout=5.0)
-                    logger.info(f"Connected to audio stream directly over Wi-Fi (LAN): {target_ip}:{AUDIO_LOCAL_PORT}")
-                except Exception as e:
-                    logger.info(f"Direct Wi-Fi audio connection not ready ({e}); trying local ADB forward...")
-                    if audio_reader:
-                        audio_reader.close()
-                    audio_reader = None
-
-            # 2. Fallback to ADB forwarded port (USB or Wi-Fi with confirmed ADB tunnel)
-            if audio_reader is None and (actual_audio_port or not is_wifi_device):
-                forward_port = actual_audio_port or AUDIO_LOCAL_PORT
-                try:
-                    from client.audio import AudioStreamReader
-                    logger.info(f"Connecting to audio stream over ADB tunnel: 127.0.0.1:{forward_port}...")
-                    audio_reader = AudioStreamReader(host="127.0.0.1", port=forward_port)
-                    audio_handshake = audio_reader.connect_and_read_handshake(timeout=5.0)
-                    logger.info("Connected to audio stream over ADB forward tunnel.")
-                except Exception as e:
-                    logger.warning(f"Could not connect audio stream over ADB tunnel: {e}")
-                    if audio_reader:
-                        audio_reader.close()
-                    audio_reader = None
-                    audio_handshake = None
-
-        reconnect_state = {"attempt": 0}
-
-        def reconnect_session():
-            """
-            Rebuilds the session after an unexpected disconnect.
-
-            Fast path: when ADB still sees the phone, only the device-side
-            server is relaunched on the existing forwarded ports (~1-2s).
-            When the phone is invisible, the first attempt waits passively
-            before touching the daemon: USB usually re-enumerates on its own
-            in a few seconds, and a needless daemon restart resets every
-            transport and lengthens the outage. Later attempts use a
-            rate-limited daemon restart to release stale USB transports.
-            Transport-level `adb reconnect` is deliberately avoided: it
-            resets devices and makes enumeration take longer, which is what
-            turned short drops into minute-long outages.
-            """
-            nonlocal server_process
-
-            reconnect_state["attempt"] += 1
-            attempt = reconnect_state["attempt"]
-
-            # A dead host-side shell can pin a stale USB transport inside the
-            # daemon, so release it before probing.
-            adb.stop_local_shell()
-
-            # A short poll returns the device immediately when present and
-            # gives a moment to detect USB state without resetting the host daemon.
-            device = adb.wait_for_device(serial, timeout=3.0)
-            if device is None or device.state == DeviceState.OFFLINE:
-                # Keep waiting passively: killing the host daemon resets WinUSB
-                # handles and disconnects devices (especially MediaTek / Transsion).
-                device = adb.wait_for_device(serial, timeout=5.0)
-
-            if device is None:
-                raise ConnectionError(
-                    f"{serial} is not visible via ADB — check the USB cable"
-                )
-            if device.state != DeviceState.DEVICE:
-                raise ConnectionError(
-                    f"{serial} is {device.state.value}: {device.state_message}"
-                )
-
-            adb.kill_server(serial)
-            time.sleep(0.3)
-            v_port = actual_video_port or VIDEO_LOCAL_PORT
-            c_port = actual_control_port or CONTROL_LOCAL_PORT
-            a_port = actual_audio_port or AUDIO_LOCAL_PORT
-            try:
-                video_port = adb.forward(serial, v_port, adb.SOCKET_NAME_VIDEO)
-            except Exception as fe:
-                if is_wifi_device:
-                    video_port = v_port
-                else:
-                    raise
-
-            control_port = None
-            if not args.no_control:
-                try:
-                    control_port = adb.forward(serial, c_port, adb.SOCKET_NAME_CONTROL)
-                except Exception as fe:
-                    if is_wifi_device:
-                        control_port = c_port
-                    else:
-                        raise
-
-            if audio_enabled:
-                try:
-                    adb.forward(serial, a_port, adb.SOCKET_NAME_AUDIO)
-                except Exception:
-                    pass
-
-            # The JAR was pushed at startup. Re-pushing costs seconds and is
-            # only needed after a reboot or a failed relaunch.
-            if attempt > 1:
-                try:
-                    adb.push_server(serial, find_server_jar())
-                except Exception as e:
-                    logger.warning(f"Could not refresh server JAR before relaunch: {e}")
-
-            server_process = adb.launch_server(
-                serial,
-                max_size=max_size,
-                bit_rate=bit_rate,
-                max_fps=max_fps,
-                control=not args.no_control,
-                audio=audio_enabled,
-                audio_codec=args.audio_codec,
-                audio_dup=audio_dup,
-                audio_source=settings_mgr.current.audio_source,
-            )
-            time.sleep(0.4)
+                    if not direct_lan_connected:
+                        reader = VideoStreamReader(host="127.0.0.1", port=actual_video_port)
+                        handshake = reader.connect_and_read_handshake(timeout=15.0)
+                    break
+                except (AdbError, ConnectionError) as e:
+                    last_start_error = e
+                    if reader is not None:
+                        reader.close()
+                        reader = None
+                    if start_attempt < 3:
+                        time.sleep(1.0)
+            else:
+                raise last_start_error
 
             controller = None
-            if is_wifi_device and target_ip:
-                reader = VideoStreamReader(host=target_ip, port=VIDEO_LOCAL_PORT)
-                handshake = reader.connect_and_read_handshake(timeout=8.0)
-                if not args.no_control:
+            if not args.no_control:
+                if direct_lan_connected and target_ip:
                     try:
                         from client.control_manager import ControlManager
                         controller = ControlManager(host=target_ip, port=CONTROL_LOCAL_PORT)
@@ -661,99 +458,222 @@ def main():
                             controller = None
                     except Exception:
                         controller = None
-            else:
-                reader = VideoStreamReader(host="127.0.0.1", port=video_port)
-                try:
-                    handshake = reader.connect_and_read_handshake(timeout=15.0)
-                except Exception:
-                    reader.close()
-                    raise
-
-                if not args.no_control and control_port:
+                if controller is None and actual_control_port:
                     try:
                         from client.control_manager import ControlManager
-                        controller = ControlManager(host="127.0.0.1", port=control_port)
-                        controller.connect(timeout=4.0)
-                        if not controller.is_connected:
-                            controller.close()
-                            controller = None
-                    except Exception as e:
-                        logger.warning(f"Reconnected without control channel: {e}")
-                        controller = None
+                        controller = ControlManager(host="127.0.0.1", port=actual_control_port)
+                        controller.connect(timeout=5.0)
+                    except Exception:
+                        pass
 
-            reconnect_state["attempt"] = 0
-            logger.info("Session reconnected successfully.")
-            return reader, handshake, controller
+            audio_reader = None
+            audio_handshake = None
+            if cur_audio_enabled:
+                if target_ip:
+                    try:
+                        from client.audio import AudioStreamReader
+                        audio_reader = AudioStreamReader(host=target_ip, port=AUDIO_LOCAL_PORT)
+                        audio_handshake = audio_reader.connect_and_read_handshake(timeout=5.0)
+                    except Exception:
+                        if audio_reader:
+                            audio_reader.close()
+                        audio_reader = None
 
-        def repair_usb_link():
-            """Restarts this phone's USB device node (needs UAC approval)."""
-            return repair_adb_usb(serial)
+                if audio_reader is None and (actual_audio_port or not is_wifi_device):
+                    forward_port = actual_audio_port or AUDIO_LOCAL_PORT
+                    try:
+                        from client.audio import AudioStreamReader
+                        audio_reader = AudioStreamReader(host="127.0.0.1", port=forward_port)
+                        audio_handshake = audio_reader.connect_and_read_handshake(timeout=5.0)
+                    except Exception:
+                        if audio_reader:
+                            audio_reader.close()
+                        audio_reader = None
+                        audio_handshake = None
 
-        def probe_device_visible() -> bool:
-            """ADB presence check used to classify a stream interruption."""
-            device = adb.wait_for_device(serial, timeout=8.0, scan_timeout=5)
-            return device is not None and device.state == DeviceState.DEVICE
+            reconnect_state = {"attempt": 0, "last_reconnect_time": 0.0, "in_progress": False}
 
-        # Launch UI
-        is_wifi_session = ":" in serial or (device and device.is_wifi)
-        window = MainWindow(
-            handshake=handshake,
-            reader=reader,
-            controller=controller,
-            audio_reader=audio_reader,
-            audio_handshake=audio_handshake,
-            reconnect_callback=reconnect_session,
-            usb_repair_callback=repair_usb_link if (sys.platform == "win32" and not is_wifi_session) else None,
-            device_probe_callback=probe_device_visible,
-            serial=serial,
-            adb=adb,
+            def reconnect_session():
+                nonlocal server_process
+                if reconnect_state["in_progress"]:
+                    time.sleep(0.5)
+                    return None, None, None
+                reconnect_state["in_progress"] = True
+                try:
+                    now = time.monotonic()
+                    if now - reconnect_state["last_reconnect_time"] < 2.0:
+                        time.sleep(2.0 - (now - reconnect_state["last_reconnect_time"]))
+                    reconnect_state["last_reconnect_time"] = time.monotonic()
+
+                    reconnect_state["attempt"] += 1
+                    attempt = reconnect_state["attempt"]
+                    adb.stop_local_shell()
+                    dev_obj = adb.wait_for_device(serial, timeout=3.0)
+                    if dev_obj is None or dev_obj.state == DeviceState.OFFLINE:
+                        dev_obj = adb.wait_for_device(serial, timeout=5.0)
+                    if dev_obj is None:
+                        if is_wifi_device:
+                            raise ConnectionError(f"{serial} is not reachable via Wi-Fi network - check connection")
+                        else:
+                            raise ConnectionError(f"{serial} is not visible via ADB - check the USB cable")
+                    if dev_obj.state != DeviceState.DEVICE:
+                        raise ConnectionError(f"{serial} is {dev_obj.state.value}: {dev_obj.state_message}")
+
+                    adb.kill_server(serial)
+                    time.sleep(0.7)
+                    v_port = actual_video_port or VIDEO_LOCAL_PORT
+                    c_port = actual_control_port or CONTROL_LOCAL_PORT
+                    a_port = actual_audio_port or AUDIO_LOCAL_PORT
+                    try:
+                        video_port = adb.forward(serial, v_port, adb.SOCKET_NAME_VIDEO)
+                    except Exception:
+                        if is_wifi_device:
+                            video_port = v_port
+                        else:
+                            raise
+
+                    control_port = None
+                    if not args.no_control:
+                        try:
+                            control_port = adb.forward(serial, c_port, adb.SOCKET_NAME_CONTROL)
+                        except Exception:
+                            if is_wifi_device:
+                                control_port = c_port
+                            else:
+                                raise
+
+                    if cur_audio_enabled:
+                        try:
+                            adb.forward(serial, a_port, adb.SOCKET_NAME_AUDIO)
+                        except Exception:
+                            pass
+
+                    if attempt > 1:
+                        try:
+                            adb.push_server(serial, find_server_jar())
+                        except Exception:
+                            pass
+
+                    fresh_cfg = settings_mgr.load()
+                    reconn_audio = not args.no_audio and (args.audio or fresh_cfg.audio_enabled)
+                    reconn_dup = False if args.audio_dup is False else fresh_cfg.audio_dup
+
+                    server_process = adb.launch_server(
+                        serial,
+                        max_size=max_size,
+                        bit_rate=bit_rate,
+                        max_fps=max_fps,
+                        control=not args.no_control,
+                        audio=reconn_audio,
+                        audio_codec=args.audio_codec,
+                        audio_dup=reconn_dup,
+                        audio_source=fresh_cfg.audio_source,
+                    )
+                    time.sleep(0.4)
+
+                    new_ctrl = None
+                    if is_wifi_device and target_ip:
+                        new_reader = VideoStreamReader(host=target_ip, port=VIDEO_LOCAL_PORT)
+                        new_hs = new_reader.connect_and_read_handshake(timeout=8.0)
+                        if not args.no_control:
+                            try:
+                                from client.control_manager import ControlManager
+                                new_ctrl = ControlManager(host=target_ip, port=CONTROL_LOCAL_PORT)
+                                new_ctrl.connect(timeout=3.0)
+                                if not new_ctrl.is_connected:
+                                    new_ctrl.close()
+                                    new_ctrl = None
+                            except Exception:
+                                new_ctrl = None
+                    else:
+                        new_reader = VideoStreamReader(host="127.0.0.1", port=video_port)
+                        try:
+                            new_hs = new_reader.connect_and_read_handshake(timeout=15.0)
+                        except Exception:
+                            new_reader.close()
+                            raise
+
+                        if not args.no_control and control_port:
+                            try:
+                                from client.control_manager import ControlManager
+                                new_ctrl = ControlManager(host="127.0.0.1", port=control_port)
+                                new_ctrl.connect(timeout=4.0)
+                                if not new_ctrl.is_connected:
+                                    new_ctrl.close()
+                                    new_ctrl = None
+                            except Exception:
+                                new_ctrl = None
+
+                    reconnect_state["attempt"] = 0
+                    return new_reader, new_hs, new_ctrl
+                finally:
+                    reconnect_state["in_progress"] = False
+
+            def repair_usb_link():
+                return repair_adb_usb(serial)
+
+            def probe_device_visible() -> bool:
+                d_obj = adb.wait_for_device(serial, timeout=8.0, scan_timeout=5)
+                return d_obj is not None and d_obj.state == DeviceState.DEVICE
+
+            is_wifi_session = ":" in serial or (device and device.is_wifi)
+            win = MainWindow(
+                handshake=handshake,
+                reader=reader,
+                controller=controller,
+                audio_reader=audio_reader,
+                audio_handshake=audio_handshake,
+                reconnect_callback=reconnect_session,
+                usb_repair_callback=repair_usb_link if (sys.platform == "win32" and not is_wifi_session) else None,
+                device_probe_callback=probe_device_visible,
+                serial=serial,
+                adb=adb,
+                on_switch_to_remote_pc=on_switch_to_remote_pc,
+                embedded_in_workspace=True,
+            )
+
+            if extra_serials:
+                from PySide6.QtCore import QTimer
+                for extra_s in extra_serials:
+                    QTimer.singleShot(1200, lambda s=extra_s, w=win: w._launch_dual_screen(s))
+
+            return win
+        except Exception as err:
+            logger.error(f"Failed connecting phone {serial}: {err}")
+            if PYSIDE_AVAILABLE:
+                QMessageBox.warning(workspace_ref, "MirrorDroid - Koneksi HP Gagal", str(err))
+            return None
+
+    try:
+        initial_tab = 1 if (args.remote_pc or args.background) else 0
+        workspace_ref = UnifiedWorkspaceWindow(
+            adb_manager=adb,
+            connect_phone_fn=create_phone_window,
+            connect_demo_fn=create_demo_window,
+            initial_tab=initial_tab,
+            background_mode=args.background,
+            auto_connect_single_phone=not (args.background or args.remote_pc or args.demo or args.serial),
         )
-        window.show()
 
-        if 'extra_serials' in locals() and extra_serials:
-            from PySide6.QtCore import QTimer
-            for extra_s in extra_serials:
-                QTimer.singleShot(1200, lambda s=extra_s: window._launch_dual_screen(s))
+        if not args.background:
+            workspace_ref.show()
+            if args.demo:
+                workspace_ref.start_demo_immediately()
+            elif args.serial:
+                from PySide6.QtCore import QTimer
+                QTimer.singleShot(150, lambda s=args.serial: workspace_ref._launch_phone_session(s, []))
 
         sys.exit(app.exec())
-
-    except FileNotFoundError as e:
-        logger.error(f"{e}")
-        if PYSIDE_AVAILABLE and app:
-            QMessageBox.critical(None, "MirrorDroid - Error", f"{e}\n\nTip: You can run in Demo Mode.")
-        else:
-            print(f"\n{e}\nTip: Run with --demo to test the full live viewing interface.")
-        sys.exit(1)
-    except AdbError as e:
-        logger.error(f"ADB Error: {e}")
-        message = str(e).lower()
-        if "unauthorized" in message:
-            hint = (
-                "The phone is connected but this computer is not authorized.\n\n"
-                "Unlock the phone and tap 'Allow' on the 'Allow USB debugging?' "
-                "dialog (enable 'Always allow from this computer'), then retry."
-            )
-        elif "timeout" in message or "protocol fault" in message:
-            hint = (
-                "The ADB daemon is not responding. MirrorDroid already tried to "
-                "restart it.\n\nUnplug and replug the USB cable, then retry."
-            )
-        else:
-            hint = "Please check the USB debugging connection."
-        if PYSIDE_AVAILABLE and app:
-            QMessageBox.critical(None, "MirrorDroid - ADB Error", f"ADB Error:\n{e}\n\n{hint}")
-        else:
-            print(f"\nADB Error: {e}\n{hint}")
-        sys.exit(1)
     except Exception as e:
         logger.exception(f"Unexpected error: {e}")
-        if PYSIDE_AVAILABLE and app:
+        if PYSIDE_AVAILABLE and app and not args.background:
             QMessageBox.critical(None, "MirrorDroid - Error", f"Unexpected error occurred:\n{e}")
-        else:
-            print(f"\nUnexpected error: {e}")
         sys.exit(1)
     finally:
-        cleanup()
+        try:
+            cleanup()
+        except Exception:
+            pass
         try:
             os._exit(0)
         except Exception:

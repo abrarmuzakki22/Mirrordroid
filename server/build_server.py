@@ -146,7 +146,7 @@ def build():
         sys.exit(1)
 
     dist_root = os.path.join(PROJECT_ROOT, "dist", "MirrorDroid")
-    targets = [OUTPUT_JAR, ROOT_JAR]
+    targets = [OUTPUT_JAR, ROOT_JAR, os.path.join(SERVER_DIR, "mirrordroid-server.jar")]
     if os.path.isdir(dist_root):
         targets.extend([
             os.path.join(dist_root, "mirrordroid-server.jar"),

@@ -150,6 +150,10 @@ class DeviceSessionResult:
     is_wifi: bool
 
 
+# Global lock to serialize session starts and prevent concurrent server launches
+_SESSION_START_LOCK = threading.Lock()
+
+
 def start_device_session(
     serial: str,
     adb: AdbManager,
@@ -215,30 +219,31 @@ def start_device_session(
                 logger.warning(f"Audio forward failed: {fe}")
                 actual_audio_port = None
 
-    # Kill old server process on this device only
-    adb.kill_server(serial)
-    time.sleep(0.15)
+    # Kill old server process and launch fresh one atomically under lock
+    with _SESSION_START_LOCK:
+        adb.kill_server(serial)
+        time.sleep(0.2)
 
-    # Ensure device display is awake so MediaCodec/VirtualDisplay produces active frames
-    try:
-        if hasattr(adb, 'ensure_device_awake'):
-            adb.ensure_device_awake(serial)
-    except Exception:
-        pass
+        # Ensure device display is awake so MediaCodec/VirtualDisplay produces active frames
+        try:
+            if hasattr(adb, 'ensure_device_awake'):
+                adb.ensure_device_awake(serial)
+        except Exception:
+            pass
 
-    # Launch server on Android
-    server_process = adb.launch_server(
-        serial,
-        max_size=max_size,
-        bit_rate=bit_rate,
-        max_fps=max_fps,
-        control=not no_control,
-        audio=audio_enabled,
-        audio_codec=audio_codec,
-        audio_dup=audio_dup,
-        audio_source=audio_source,
-    )
-    time.sleep(0.2)
+        # Launch server on Android
+        server_process = adb.launch_server(
+            serial,
+            max_size=max_size,
+            bit_rate=bit_rate,
+            max_fps=max_fps,
+            control=not no_control,
+            audio=audio_enabled,
+            audio_codec=audio_codec,
+            audio_dup=audio_dup,
+            audio_source=audio_source,
+        )
+        time.sleep(0.3)
 
     if server_process.poll() is not None:
         try:

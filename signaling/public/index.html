@@ -8,97 +8,631 @@
   <link rel="apple-touch-icon" href="icon.png">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <style>
+    :root {
+      --bg-canvas: #070B12;
+      --bg-surface: #0E1525;
+      --bg-elevated: #152036;
+      --text-primary: #F0F6FC;
+      --text-secondary: #94A3B8;
+      --accent-cyan: #00D2FF;
+      --accent-emerald: #00F29B;
+      --accent-danger: #F43F5E;
+      --border-soft: rgba(148, 163, 184, 0.15);
+    }
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
-    body, html { width: 100%; height: 100%; background: #0b0f14; color: #f0f6fc; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
-    
+    input, textarea { user-select: text; -webkit-user-select: text; }
+    body, html {
+      width: 100%; height: 100%; background: var(--bg-canvas); color: var(--text-primary);
+      font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      overflow: hidden; -webkit-font-smoothing: antialiased;
+    }
+    button:focus-visible, input:focus-visible, summary:focus-visible {
+      outline: 2px solid var(--accent-cyan);
+      outline-offset: 2px;
+    }
+
     #setup-panel {
       position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: center;
-      padding: 18px; z-index: 50; background: radial-gradient(circle at 50% 20%, #161b22, #0b0f14);
+      padding: 20px; z-index: 50;
+      background:
+        radial-gradient(circle at 22% 18%, rgba(0, 210, 255, 0.14), transparent 45%),
+        radial-gradient(circle at 80% 82%, rgba(0, 242, 155, 0.11), transparent 48%),
+        var(--bg-canvas);
       overflow-y: auto;
     }
     .card {
-      width: 100%; max-width: 420px; background: #161b22; border: 1px solid #30363d; border-radius: 14px;
-      padding: 22px; box-shadow: 0 12px 36px rgba(0,0,0,0.6);
+      width: 100%; max-width: 430px;
+      background: linear-gradient(165deg, rgba(16, 25, 44, 0.94) 0%, rgba(10, 16, 29, 0.97) 100%);
+      border: 1px solid rgba(56, 189, 248, 0.18);
+      border-radius: 28px;
+      padding: 26px 22px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
     }
-    h1 { font-size: 20px; font-weight: 700; margin-bottom: 4px; color: #58a6ff; text-align: center; }
-    p.desc { font-size: 12px; color: #8b949e; text-align: center; margin-bottom: 18px; }
-    
+    .brand-hero {
+      display: flex; flex-direction: column; align-items: center; margin-bottom: 18px;
+    }
+    .dynamic-emblem-wrap {
+      width: 72px; height: 72px; display: flex; align-items: center; justify-content: center;
+      margin-bottom: 10px; transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+      filter: drop-shadow(0 10px 24px rgba(0, 210, 255, 0.25));
+    }
+    .dynamic-emblem-wrap:hover { transform: scale(1.05) rotate(-2deg); }
+    h1 {
+      font-size: clamp(1.25rem, 3.5vw, 1.45rem); font-weight: 800; letter-spacing: -0.02em;
+      margin-bottom: 4px; color: var(--text-primary); text-align: center;
+    }
+    h1 span { color: var(--accent-cyan); }
+    p.desc { font-size: 13px; color: var(--text-secondary); text-align: center; line-height: 1.45; }
+
     .profile-badge {
       display: flex; align-items: center; justify-content: space-between;
-      background: #0d1117; border: 1px solid #3fb950; border-radius: 8px; padding: 10px 14px; margin-bottom: 16px;
+      background: rgba(16, 185, 129, 0.10); border: 1px solid rgba(16, 185, 129, 0.32);
+      border-radius: 18px; padding: 12px 16px; margin-bottom: 18px;
     }
-    .profile-info { display: flex; flex-direction: column; }
-    .profile-name { font-size: 13px; font-weight: 700; color: #f0f6fc; }
-    .profile-email { font-size: 11px; color: #8b949e; }
-    
+    .profile-info { display: flex; flex-direction: column; gap: 2px; }
+    .profile-name { font-size: 13.5px; font-weight: 700; color: var(--text-primary); }
+    .profile-email { font-size: 11.5px; color: var(--text-secondary); }
+
     .btn {
-      width: 100%; padding: 12px; border: none; border-radius: 8px; font-size: 14px; font-weight: 600;
-      cursor: pointer; transition: background 0.2s, opacity 0.2s; margin-top: 6px; display: flex;
-      align-items: center; justify-content: center; gap: 8px;
+      width: 100%; min-height: 46px; padding: 12px 18px; border: none; border-radius: 15px;
+      font-size: 14px; font-weight: 700; cursor: pointer;
+      transition: transform 0.16s ease, filter 0.16s ease, background 0.2s ease;
+      margin-top: 6px; display: flex; align-items: center; justify-content: center; gap: 8px;
     }
-    .btn-primary { background: #238636; color: #ffffff; }
-    .btn-primary:hover { background: #2ea043; }
-    .btn-dev { background: #21262d; border: 1px solid #30363d; color: #58a6ff; }
-    .btn-dev:hover { background: #30363d; }
-    .btn-danger { background: #da3633; color: #ffffff; }
-    .btn-danger:hover { background: #f85149; }
-    .btn-sm { padding: 6px 12px; font-size: 12px; width: auto; margin-top: 0; }
-    
+    .btn:active { transform: scale(0.985); }
+    .btn-primary {
+      background: linear-gradient(135deg, #059669 0%, #10B981 100%);
+      color: #FFFFFF; box-shadow: 0 8px 22px rgba(16, 185, 129, 0.25);
+    }
+    .btn-primary:hover { filter: brightness(1.08); }
+    .btn-google-native {
+      background: linear-gradient(135deg, #0284C7 0%, #00B4D8 100%);
+      color: #FFFFFF; box-shadow: 0 8px 22px rgba(0, 180, 216, 0.24);
+    }
+    .btn-dev {
+      background: var(--bg-elevated); border: 1px solid rgba(56, 189, 248, 0.24);
+      color: #38BDF8;
+    }
+    .btn-dev:hover { background: #1D2C4B; color: #FFFFFF; }
+    .btn-danger {
+      background: linear-gradient(135deg, #E11D48 0%, #F43F5E 100%);
+      color: #FFFFFF;
+    }
+    .btn-danger:hover { filter: brightness(1.08); }
+    .btn-sm { min-height: 36px; padding: 7px 14px; font-size: 12px; border-radius: 12px; width: auto; margin-top: 0; }
+
+    .section-divider {
+      display: flex; align-items: center; gap: 10px; margin: 14px 0 10px 0;
+      font-size: 10.5px; font-weight: 800; letter-spacing: 0.08em; color: var(--text-secondary);
+      text-transform: uppercase;
+    }
+    .section-divider::before, .section-divider::after {
+      content: ""; flex: 1; height: 1px; background: rgba(148, 163, 184, 0.16);
+    }
+
     .section-title {
-      font-size: 12px; font-weight: 700; text-transform: uppercase; color: #58a6ff;
-      margin: 16px 0 8px 0; display: flex; align-items: center; justify-content: space-between;
+      font-size: 11.5px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent-cyan);
+      margin: 16px 0 10px 0; display: flex; align-items: center; justify-content: space-between;
     }
-    .device-list { display: flex; flex-direction: column; gap: 8px; max-height: 220px; overflow-y: auto; }
+    .device-list { display: flex; flex-direction: column; gap: 10px; max-height: 230px; overflow-y: auto; }
     .device-item {
       display: flex; align-items: center; justify-content: space-between;
-      background: #0d1117; border: 1px solid #30363d; border-radius: 8px; padding: 12px;
+      background: rgba(15, 23, 42, 0.78); border: 1px solid var(--border-soft);
+      border-radius: 18px; padding: 14px 16px;
+      transition: border-color 0.18s ease, transform 0.18s ease;
     }
-    .device-item:hover { border-color: #58a6ff; }
-    .device-meta { display: flex; flex-direction: column; }
-    .device-title { font-size: 13px; font-weight: 600; color: #f0f6fc; display: flex; align-items: center; gap: 6px; }
-    .device-id { font-size: 11px; color: #8b949e; }
-    .dot-online { width: 8px; height: 8px; background: #3fb950; border-radius: 50%; display: inline-block; }
-    
+    .device-item:hover { border-color: var(--accent-cyan); transform: translateY(-1px); }
+    .device-meta { display: flex; flex-direction: column; gap: 2px; }
+    .device-title { font-size: 13.5px; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 7px; }
+    .device-id { font-size: 11.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+    .dot-online {
+      width: 9px; height: 9px; background: var(--accent-emerald); border-radius: 50%;
+      display: inline-block; box-shadow: 0 0 10px rgba(0, 242, 155, 0.75);
+    }
+
     .empty-state {
-      padding: 18px; text-align: center; color: #8b949e; font-size: 12px; line-height: 1.5;
-      background: #0d1117; border-radius: 8px; border: 1px dashed #30363d;
+      padding: 20px; text-align: center; color: var(--text-secondary); font-size: 12.5px; line-height: 1.5;
+      background: rgba(9, 14, 25, 0.65); border-radius: 18px; border: 1px dashed rgba(148, 163, 184, 0.22);
     }
 
     /* Modal waiting prompt */
     #modal-waiting {
-      position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 100; display: none;
+      position: fixed; inset: 0; background: rgba(5, 8, 15, 0.86); z-index: 100; display: none;
       align-items: center; justify-content: center; padding: 20px;
     }
     .modal-box {
-      width: 100%; max-width: 360px; background: #161b22; border: 1px solid #30363d; border-radius: 12px;
-      padding: 24px; text-align: center; box-shadow: 0 16px 40px rgba(0,0,0,0.7);
+      width: 100%; max-width: 360px; background: var(--bg-surface);
+      border: 1px solid rgba(56, 189, 248, 0.24); border-radius: 24px;
+      padding: 26px 22px; text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,0.75);
     }
     .spinner {
-      width: 36px; height: 36px; border: 3px solid rgba(88,166,255,0.2); border-top-color: #58a6ff;
+      width: 38px; height: 38px; border: 3px solid rgba(0, 210, 255, 0.18); border-top-color: var(--accent-cyan);
       border-radius: 50%; animation: spin 0.8s linear infinite; margin: 0 auto 16px auto;
     }
     @keyframes spin { to { transform: rotate(360deg); } }
-    
-    /* Viewport & Video Overlay */
+
+    /* Viewport & Video Overlay (aspect-ratio locked stage + pixel-accurate touch surface) */
     #viewport-container {
-      position: absolute; inset: 0; display: none; background: #000000; align-items: center; justify-content: center;
+      position: absolute; inset: 0; display: none; background: #000000; align-items: center; justify-content: center; overflow: hidden;
     }
-    video { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
-    #touch-overlay { position: absolute; inset: 0; z-index: 20; touch-action: none; }
-    
+    #video-stage {
+      position: relative; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: #000000;
+    }
+    #remote-video {
+      width: 100%; height: 100%; object-fit: fill; pointer-events: none; display: block;
+      background: #000000; opacity: 0; transition: opacity 0.2s ease-in;
+    }
+    video::-webkit-media-controls,
+    video::-webkit-media-controls-enclosure,
+    video::-webkit-media-controls-panel,
+    video::-webkit-media-controls-play-button,
+    video::-webkit-media-controls-start-playback-button,
+    video::-webkit-media-controls-overlay-play-button {
+      display: none !important;
+      -webkit-appearance: none !important;
+      opacity: 0 !important;
+      pointer-events: none !important;
+    }
+    #touch-overlay {
+      position: absolute; inset: 0; z-index: 20; touch-action: none;
+      -webkit-touch-callout: none; user-select: none; -webkit-user-select: none;
+    }
+    #touch-feedback {
+      position: absolute; width: 30px; height: 30px; border-radius: 50%;
+      border: 2px solid var(--accent-cyan); background: rgba(0, 210, 255, 0.18);
+      pointer-events: none; transform: translate(-50%, -50%) scale(0.8);
+      opacity: 0; transition: opacity 0.12s, transform 0.12s, border-color 0.12s;
+      z-index: 22;
+    }
+    #touch-feedback.active { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    #touch-feedback.dragging { border-color: var(--accent-emerald); background: rgba(0, 242, 155, 0.22); transform: translate(-50%, -50%) scale(1.18); }
+    #touch-feedback.right-click { border-color: #FBBF24; background: rgba(251, 191, 36, 0.28); transform: translate(-50%, -50%) scale(1.38); }
+
+    /* Virtual Mouse Indicator (Visible on Android Phone) */
+    .virtual-cursor {
+      position: absolute; top: 0; left: 0; width: 28px; height: 28px;
+      pointer-events: none; z-index: 25; display: none;
+      transform: translate3d(0, 0, 0); will-change: transform;
+      transition: opacity 0.15s ease-out;
+    }
+    .cursor-svg {
+      width: 28px; height: 28px; display: block;
+      transform-origin: 4px 2px;
+      filter: drop-shadow(0 2px 7px rgba(0,0,0,0.7));
+    }
+    .cursor-ripple {
+      position: absolute; left: 4px; top: 2px;
+      width: 26px; height: 26px; margin-left: -13px; margin-top: -13px;
+      border-radius: 50%; border: 2.5px solid var(--accent-cyan);
+      background: rgba(0, 210, 255, 0.28); pointer-events: none;
+      transform: scale(0); opacity: 0;
+      transition: transform 0.22s cubic-bezier(0, 0, 0.2, 1), opacity 0.22s ease-out;
+    }
+    .cursor-ripple.active { transform: scale(1.6); opacity: 1; }
+    .cursor-ripple.right-click { border-color: #10B981; background: rgba(16, 185, 129, 0.35); }
+    .cursor-ripple.double-click { border-color: #F59E0B; background: rgba(245, 158, 11, 0.40); }
+
     .hud {
-      position: absolute; top: 12px; left: 12px; z-index: 30; background: rgba(13, 17, 23, 0.88);
-      border: 1px solid rgba(48, 54, 61, 0.8); border-radius: 20px; padding: 6px 14px;
-      font-size: 11px; font-weight: 700; color: #3fb950; display: flex; align-items: center; gap: 8px;
+      position: absolute; top: 12px; left: 12px; z-index: 30;
+      background: rgba(10, 15, 28, 0.84); backdrop-filter: blur(10px);
+      border: 1px solid rgba(56, 189, 248, 0.20); border-radius: 999px; padding: 7px 15px;
+      font-size: 11px; font-weight: 700; color: var(--accent-emerald); display: flex; align-items: center; gap: 8px;
+      font-variant-numeric: tabular-nums;
     }
     .hud-controls {
-      position: absolute; top: 12px; right: 12px; z-index: 30; display: flex; gap: 8px;
+      position: absolute; top: 12px; right: 12px; z-index: 30; display: flex; flex-wrap: wrap;
+      align-items: center; justify-content: flex-end; gap: 4px; max-width: calc(100% - 24px);
+      background: rgba(10, 15, 28, 0.86); backdrop-filter: blur(12px);
+      border: 1px solid rgba(56, 189, 248, 0.20); border-radius: 999px; padding: 4px 6px;
     }
     .hud-btn {
-      background: rgba(22, 27, 34, 0.88); border: 1px solid #30363d; border-radius: 6px;
-      padding: 6px 12px; font-size: 12px; font-weight: 600; color: #f0f6fc; cursor: pointer;
+      background: transparent;
+      border: none; border-radius: 999px;
+      padding: 6px 12px; font-size: 12px; font-weight: 700; color: var(--text-primary); cursor: pointer;
+      transition: background 0.16s ease, color 0.16s ease;
     }
-    .hud-btn:hover { background: #30363d; }
+    .hud-btn:hover { background: rgba(255, 255, 255, 0.10); color: #FFFFFF; }
+    .hud-btn.active {
+      background: linear-gradient(135deg, #0284C7 0%, #00B4D8 100%);
+      color: #FFFFFF;
+    }
+    .hud-btn.btn-danger {
+      background: rgba(244, 63, 94, 0.20);
+      color: #FDA4AF;
+    }
+    .hud-btn.btn-danger:hover {
+      background: rgba(244, 63, 94, 0.35);
+      color: #FFFFFF;
+    }
+
+    /* Floating Controls & OSLink Side Bar */
+    #oslink-fab {
+      position: absolute; right: 14px; top: 50%; transform: translateY(-50%);
+      width: 44px; height: 44px; border-radius: 50%;
+      background: rgba(15, 23, 42, 0.88); border: 1.5px solid rgba(56, 189, 248, 0.45);
+      color: #38BDF8; font-size: 20px; display: flex; align-items: center; justify-content: center;
+      cursor: pointer; z-index: 55; box-shadow: 0 4px 18px rgba(0,0,0,0.5);
+      user-select: none; -webkit-user-select: none; touch-action: none;
+      transition: background 0.15s ease, transform 0.1s ease;
+    }
+    #oslink-fab:active {
+      background: rgba(56, 189, 248, 0.25);
+      transform: translateY(-50%) scale(0.92);
+    }
+    #oslink-sidebar {
+      position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+      display: flex; flex-direction: column; gap: 8px; z-index: 56;
+      background: rgba(15, 23, 42, 0.94); border: 1px solid rgba(56, 189, 248, 0.35);
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      padding: 10px 5px; border-radius: 20px; box-shadow: 0 8px 32px rgba(0,0,0,0.7);
+      max-height: 92vh;
+    }
+    .oslink-btn {
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 3px; background: transparent; border: 1px solid transparent; border-radius: 12px;
+      padding: 6px 2px; min-width: 58px; color: #E2E8F0; font-size: 9.5px; font-weight: 600;
+      cursor: pointer; transition: background 0.15s, border-color 0.15s, transform 0.1s;
+      white-space: nowrap;
+    }
+    .oslink-btn span {
+      white-space: nowrap; font-size: 9.5px; font-weight: 600; letter-spacing: -0.3px; line-height: 1.1;
+    }
+    .oslink-btn svg { width: 22px; height: 22px; fill: currentColor; }
+    .oslink-btn:active { background: rgba(56, 189, 248, 0.2); transform: scale(0.94); }
+    .oslink-btn.active {
+      background: rgba(14, 165, 233, 0.22); border-color: rgba(56, 189, 248, 0.5); color: #38BDF8;
+    }
+    .oslink-btn.btn-close { color: #F87171; }
+    .oslink-btn.btn-close:active { background: rgba(239, 68, 68, 0.2); }
+    .osl-wifi-badge {
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      padding: 4px 0; color: #10B981; font-size: 9px; font-weight: 700;
+    }
+    .osl-wifi-badge svg { width: 18px; height: 18px; fill: currentColor; }
+
+    /* Flyout Submenu Drawer */
+    .oslink-drawer {
+      position: absolute; right: 76px; top: 50%; transform: translateY(-50%);
+      display: none; flex-direction: column; gap: 7px; z-index: 57;
+      background: rgba(15, 23, 42, 0.96); border: 1px solid rgba(56, 189, 248, 0.38);
+      backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+      padding: 12px 14px; border-radius: 18px; box-shadow: 0 12px 36px rgba(0,0,0,0.8);
+      min-width: 170px; max-width: 260px;
+    }
+    .drawer-title {
+      font-size: 11px; font-weight: 700; color: #38BDF8; text-transform: uppercase;
+      letter-spacing: 0.5px; margin-bottom: 3px; padding-bottom: 4px;
+      border-bottom: 1px solid rgba(56, 189, 248, 0.2);
+    }
+    .drawer-item {
+      display: flex; align-items: center; gap: 9px; padding: 7px 10px; border-radius: 10px;
+      background: rgba(30, 41, 59, 0.6); border: 1px solid rgba(148, 163, 184, 0.15);
+      color: #F1F5F9; font-size: 12px; font-weight: 600; cursor: pointer;
+      transition: background 0.12s, transform 0.08s;
+    }
+    .drawer-item:active { background: #0284C7; color: #FFF; transform: scale(0.97); }
+    .drawer-item svg { width: 16px; height: 16px; fill: currentColor; flex-shrink: 0; }
+    .drawer-item.danger { color: #F87171; border-color: rgba(239, 68, 68, 0.25); }
+    .drawer-item.danger:active { background: #EF4444; color: #FFF; }
+
+    /* OSLink Cross Mouse Controller (Petal / Compass Style - Image 2 Replica) */
+    .oslink-mouse-widget {
+      position: absolute; bottom: 20px; right: 120px; width: 176px; height: 176px;
+      z-index: 54; display: none; user-select: none; -webkit-user-select: none;
+      touch-action: none;
+    }
+    .omw-cross-bg {
+      position: absolute; inset: 0; border-radius: 50%;
+      background: radial-gradient(circle at center, rgba(30, 41, 59, 0.92) 0%, rgba(15, 23, 42, 0.97) 75%);
+      border: 1.5px solid rgba(56, 189, 248, 0.40);
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      box-shadow: 0 10px 32px rgba(0, 0, 0, 0.8);
+    }
+    .omw-close-btn {
+      position: absolute; top: -3px; right: -3px; width: 24px; height: 24px;
+      border-radius: 50%; background: #0F172A; border: 1.5px solid rgba(255, 255, 255, 0.4);
+      color: #94A3B8; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center;
+      cursor: pointer; z-index: 6; transition: transform 0.1s, color 0.1s;
+    }
+    .omw-close-btn:active { transform: scale(0.9); color: #EF4444; }
+    .omw-petal {
+      position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 2px; color: #F1F5F9; font-size: 11px; font-weight: 700; cursor: pointer;
+      transition: background 0.1s, transform 0.08s; z-index: 3;
+      white-space: nowrap; user-select: none; -webkit-user-select: none;
+    }
+    .omw-petal span {
+      white-space: nowrap; font-size: 11px; font-weight: 700; display: inline-block;
+    }
+    .omw-petal svg { width: 16px; height: 16px; fill: currentColor; }
+    .omw-petal.pressed, .omw-petal:active {
+      background: rgba(14, 165, 233, 0.38);
+      color: #38BDF8;
+      border-radius: 14px;
+    }
+    /* Top Petal: Roll */
+    .omw-top {
+      top: 6px; left: 50%; transform: translateX(-50%); width: 70px; height: 48px;
+      border-radius: 24px 24px 12px 12px;
+    }
+    /* Left Petal: Left */
+    .omw-left {
+      left: 6px; top: 50%; transform: translateY(-50%); width: 54px; height: 66px;
+      border-radius: 24px 12px 12px 24px;
+    }
+    /* Right Petal: Right */
+    .omw-right {
+      right: 6px; top: 50%; transform: translateY(-50%); width: 54px; height: 66px;
+      border-radius: 12px 24px 24px 12px;
+    }
+    /* Bottom Petal: Middle */
+    .omw-bottom {
+      bottom: 6px; left: 50%; transform: translateX(-50%); width: 70px; height: 48px;
+      border-radius: 12px 12px 24px 24px;
+    }
+    /* Center Hub: 4-Way Arrow Nub */
+    .omw-center-hub {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      width: 52px; height: 52px; border-radius: 50%;
+      background: rgba(56, 189, 248, 0.22); border: 1.5px solid rgba(56, 189, 248, 0.65);
+      display: flex; align-items: center; justify-content: center;
+      color: #38BDF8; cursor: pointer; z-index: 4; box-shadow: inset 0 2px 6px rgba(0,0,0,0.5);
+      transition: transform 0.05s ease, background 0.1s;
+    }
+    .omw-center-hub svg { width: 26px; height: 26px; fill: currentColor; }
+    .omw-center-hub.dragging {
+      background: rgba(14, 165, 233, 0.5);
+      border-color: #38BDF8;
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.7);
+    }
+
+    /* Floating Draggable Mouse Orb */
+    .oslink-mouse-orb {
+      position: absolute; right: 18px; bottom: 85px; width: 42px; height: 42px;
+      border-radius: 50%; background: rgba(15, 23, 42, 0.90);
+      border: 1.5px solid rgba(56, 189, 248, 0.45); color: #38BDF8;
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer; z-index: 53; box-shadow: 0 4px 18px rgba(0,0,0,0.6);
+      user-select: none; -webkit-user-select: none; touch-action: none;
+    }
+    .oslink-mouse-orb svg { width: 22px; height: 22px; fill: currentColor; }
+    .oslink-mouse-orb:active { transform: scale(0.92); background: rgba(56, 189, 248, 0.28); }
+
+    /* Right-Edge Dedicated Vertical Scroll Strip */
+    .oslink-right-scrollstrip {
+      position: absolute; right: 82px; top: 50%; transform: translateY(-50%);
+      width: 28px; height: 210px; border-radius: 999px;
+      background: rgba(15, 23, 42, 0.88); border: 1.5px solid rgba(56, 189, 248, 0.45);
+      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      box-shadow: 0 6px 24px rgba(0,0,0,0.65); z-index: 55;
+      display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+      padding: 6px 0; touch-action: none; user-select: none; -webkit-user-select: none;
+    }
+    .rss-arrow {
+      color: #38BDF8; font-size: 12px; font-weight: 800; cursor: pointer; padding: 4px 6px;
+      transition: color 0.1s, transform 0.1s; user-select: none;
+    }
+    .rss-arrow:active, .rss-arrow.pressed { color: #FFFFFF; transform: scale(1.25); text-shadow: 0 0 8px #38BDF8; }
+    .rss-track {
+      flex: 1; width: 8px; border-radius: 999px; background: rgba(30, 41, 59, 0.8);
+      margin: 6px 0; position: relative; overflow: hidden; cursor: pointer;
+      border: 1px solid rgba(56, 189, 248, 0.25);
+    }
+    .rss-thumb {
+      position: absolute; top: 50%; left: 0; width: 100%; height: 36px;
+      transform: translateY(-50%); border-radius: 999px;
+      background: linear-gradient(180deg, #38BDF8 0%, #0284C7 100%);
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.8);
+      transition: top 0.05s ease;
+    }
+
+    /* OSLink Style Zoom In/Out Floating HUD Pill */
+    .oslink-zoom-hud {
+      position: absolute; bottom: 16px; left: 16px; z-index: 54;
+      display: flex; align-items: center; gap: 4px;
+      background: rgba(15, 23, 42, 0.88); border: 1.5px solid rgba(56, 189, 248, 0.40);
+      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      padding: 4px 7px; border-radius: 999px; box-shadow: 0 4px 18px rgba(0,0,0,0.6);
+      user-select: none; -webkit-user-select: none; touch-action: none;
+    }
+    .zoom-btn {
+      background: rgba(30, 41, 59, 0.85); border: 1px solid rgba(148, 163, 184, 0.25);
+      color: #38BDF8; border-radius: 999px; width: 28px; height: 28px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 15px; font-weight: 800; cursor: pointer; transition: background 0.12s, transform 0.08s;
+      user-select: none; -webkit-user-select: none;
+    }
+    .zoom-btn:active { background: #0284C7; color: #FFF; transform: scale(0.92); }
+    .zoom-val {
+      color: #F1F5F9; font-size: 11px; font-weight: 700; padding: 0 5px;
+      cursor: pointer; min-width: 36px; text-align: center;
+      font-variant-numeric: tabular-nums; user-select: none; -webkit-user-select: none;
+    }
+    .zoom-reset {
+      color: #10B981; border-color: rgba(16, 185, 129, 0.45); font-size: 13px;
+    }
+    .zoom-reset:active { background: #059669; color: #FFF; }
+
+    /* OSLink Style "Layar Tambahan" Minimap Overview & Corner Navigator */
+    .oslink-minimap {
+      position: absolute; bottom: 58px; left: 14px; z-index: 55;
+      width: 148px; display: none; flex-direction: column;
+      background: rgba(15, 23, 42, 0.94); border: 1.5px solid rgba(56, 189, 248, 0.55);
+      border-radius: 9px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.75), 0 0 16px rgba(56, 189, 248, 0.25);
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      user-select: none; -webkit-user-select: none; touch-action: none; overflow: hidden;
+    }
+    .minimap-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 6px 9px; background: rgba(30, 41, 59, 0.95); border-bottom: 1px solid rgba(56, 189, 248, 0.3);
+      font-size: 11px; font-weight: 700; color: #38BDF8; cursor: grab; touch-action: none;
+    }
+    .minimap-header:active {
+      cursor: grabbing; background: rgba(14, 165, 233, 0.25);
+    }
+    .minimap-header .minimap-title {
+      display: flex; align-items: center; gap: 4px; pointer-events: none;
+    }
+    #oslink-toast {
+      position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%) translateY(8px);
+      background: rgba(15, 23, 42, 0.94); color: #38BDF8; border: 1.5px solid rgba(56, 189, 248, 0.5);
+      padding: 8px 18px; border-radius: 20px; font-size: 12px; font-weight: 700; z-index: 99999;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.75); pointer-events: none;
+      transition: opacity 0.22s ease-out, transform 0.22s ease-out; opacity: 0;
+    }
+    #oslink-toast.show {
+      opacity: 1; transform: translateX(-50%) translateY(0);
+    }
+    .minimap-btn-close {
+      background: none; border: none; color: #94A3B8; font-size: 11px; font-weight: 700;
+      padding: 0 4px; cursor: pointer; border-radius: 3px; line-height: 1;
+    }
+    .minimap-btn-close:active { color: #EF4444; }
+    .minimap-body {
+      position: relative; width: 100%; height: 84px; background: #0A0F1D;
+      cursor: crosshair; overflow: hidden;
+    }
+    .minimap-desktop-mock {
+      position: absolute; inset: 0; background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+      pointer-events: none;
+    }
+    .minimap-desktop-mock .mock-taskbar {
+      position: absolute; bottom: 0; left: 0; right: 0; height: 11px;
+      background: rgba(15, 23, 42, 0.95); border-top: 1px solid rgba(148, 163, 184, 0.3);
+    }
+    .minimap-desktop-mock .mock-win-start {
+      position: absolute; bottom: 1px; left: 4px; font-size: 8px; color: #38BDF8; line-height: 1;
+    }
+    .minimap-desktop-mock .mock-icons {
+      position: absolute; top: 6px; left: 6px; width: 6px; height: 38px;
+      border-left: 2px dotted rgba(56, 189, 248, 0.6);
+    }
+    .minimap-viewport-frame {
+      position: absolute; border: 1.5px solid #38BDF8;
+      background: rgba(56, 189, 248, 0.25); pointer-events: none;
+      box-shadow: 0 0 8px rgba(56, 189, 248, 0.7), inset 0 0 6px rgba(56, 189, 248, 0.3);
+      border-radius: 2px; transition: all 0.08s ease-out;
+    }
+    .minimap-corner-pin {
+      position: absolute; width: 20px; height: 20px;
+      background: rgba(30, 41, 59, 0.88); border: 1px solid rgba(56, 189, 248, 0.6);
+      border-radius: 4px; color: #38BDF8; font-size: 10px; font-weight: 800;
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer; z-index: 2; transition: background 0.1s, transform 0.08s;
+    }
+    .minimap-corner-pin:active {
+      background: #0284C7; color: #FFF; transform: scale(1.15);
+    }
+    .minimap-corner-pin.pin-tl { top: 3px; left: 3px; }
+    .minimap-corner-pin.pin-tr { top: 3px; right: 3px; }
+    .minimap-corner-pin.pin-bl { bottom: 3px; left: 3px; border-color: #10B981; color: #10B981; }
+    .minimap-corner-pin.pin-br { bottom: 3px; right: 3px; }
+    .minimap-footer {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 3px;
+      padding: 4px; background: rgba(15, 23, 42, 0.95);
+      border-top: 1px solid rgba(56, 189, 248, 0.15);
+    }
+    .minimap-action-btn {
+      background: rgba(30, 41, 59, 0.9); border: 1px solid rgba(56, 189, 248, 0.3);
+      color: #E2E8F0; font-size: 8.5px; font-weight: 700; padding: 4px 2px;
+      border-radius: 4px; cursor: pointer; text-align: center;
+    }
+    .minimap-action-btn:active { background: #0284C7; color: #FFF; }
+
+    /* Corner Quick Jump Bar in Drawer */
+    .corner-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 3px;
+    }
+    .corner-btn {
+      display: flex; align-items: center; justify-content: center; gap: 4px;
+      padding: 6px 4px; font-size: 11px; font-weight: 600;
+      background: rgba(30, 41, 59, 0.85); border: 1px solid rgba(56, 189, 248, 0.35);
+      color: #F1F5F9; border-radius: 6px; cursor: pointer;
+    }
+    .corner-btn:active { background: #0284C7; color: #FFF; }
+
+    /* Privacy Black Screen Curtain */
+    #black-screen-curtain {
+      position: absolute; inset: 0; background: #000000; z-index: 70;
+      display: none; align-items: center; justify-content: center;
+      flex-direction: column; gap: 14px;
+    }
+
+    /* Virtual Trackpad Mode Bar (L, R, Middle click, Scroll) */
+    #trackpad-bar {
+      position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
+      display: none; align-items: center; gap: 6px; z-index: 52;
+      background: rgba(15, 23, 42, 0.94); border: 1px solid rgba(56, 189, 248, 0.35);
+      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      padding: 5px 10px; border-radius: 999px; box-shadow: 0 6px 24px rgba(0,0,0,0.6);
+      max-width: 96vw; overflow-x: auto; -webkit-overflow-scrolling: touch;
+    }
+    .tp-btn {
+      background: rgba(30, 41, 59, 0.85); border: 1px solid rgba(148, 163, 184, 0.25);
+      color: #F1F5F9; border-radius: 999px; padding: 6px 11px; font-size: 11.5px; font-weight: 700;
+      white-space: nowrap; user-select: none; -webkit-user-select: none;
+      cursor: pointer; transition: background 0.12s, transform 0.1s;
+    }
+    .tp-btn:active, .tp-btn.pressed { background: #0284C7; color: #FFF; transform: scale(0.95); }
+    .tp-btn.tp-scroll {
+      background: rgba(14, 116, 144, 0.45);
+      border-color: rgba(6, 182, 212, 0.45);
+      color: #38BDF8;
+    }
+    .tp-btn.tp-scroll:active, .tp-btn.tp-scroll.pressed {
+      background: #0EA5E9;
+      color: #FFFFFF;
+    }
+
+    /* Confirm Quit Modal */
+    #modal-quit {
+      position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+      background: rgba(0, 0, 0, 0.72); backdrop-filter: blur(6px); z-index: 80;
+    }
+    .quit-card {
+      background: #111C33; border: 1px solid rgba(56, 189, 248, 0.3); border-radius: 20px;
+      padding: 24px 22px; max-width: 320px; width: 90%; text-align: center;
+      box-shadow: 0 16px 40px rgba(0,0,0,0.8);
+    }
+    .quit-card h3 { margin: 0 0 10px 0; font-size: 16px; color: #F8FAFC; font-weight: 700; }
+    .quit-card p { margin: 0 0 20px 0; font-size: 13px; color: #94A3B8; line-height: 1.45; }
+    .quit-actions { display: flex; gap: 10px; }
+    .quit-actions button {
+      flex: 1; min-height: 40px; border-radius: 12px; border: none; font-size: 13px; font-weight: 700;
+      cursor: pointer; transition: filter 0.15s, transform 0.1s;
+    }
+    .quit-actions .btn-cancel { background: #1E293B; color: #E2E8F0; }
+    .quit-actions .btn-quit { background: #EF4444; color: #FFF; }
+    .quit-actions button:active { transform: scale(0.96); }
+
+    #vk-dock {
+      position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 36;
+      max-width: 560px; margin: 0 auto; display: none; flex-direction: column; gap: 9px;
+      background: rgba(14, 21, 37, 0.95); border: 1px solid rgba(56, 189, 248, 0.28);
+      border-radius: 22px; padding: 12px;
+      box-shadow: 0 16px 40px rgba(0,0,0,0.72);
+    }
+    #vk-row-input { display: flex; gap: 8px; align-items: center; }
+    #vk-input {
+      flex: 1; min-width: 0; min-height: 42px; padding: 9px 14px; border-radius: 13px;
+      border: 1.5px solid var(--accent-cyan); background: #080D17; color: var(--text-primary); font-size: 16px;
+      outline: none;
+    }
+    #vk-keys {
+      display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px;
+      -webkit-overflow-scrolling: touch;
+    }
+    .vk-key {
+      flex: 0 0 auto; min-height: 38px; padding: 6px 13px; border-radius: 11px;
+      background: #17233B; border: 1px solid rgba(148, 163, 184, 0.20); color: var(--text-primary);
+      font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap;
+    }
+    .vk-key:active { background: #0284C7; border-color: var(--accent-cyan); }
+    @media (max-width: 640px) {
+      .hud { top: 8px; left: 8px; padding: 6px 12px; font-size: 10.5px; }
+      .hud-controls { top: 42px; right: 8px; max-width: calc(100% - 16px); }
+      .hud-btn { padding: 6px 11px; font-size: 11px; }
+    }
   </style>
 </head>
 <body>
@@ -106,29 +640,68 @@
   <!-- Connection Setup Panel -->
   <div id="setup-panel">
     <div class="card">
-      <div style="text-align: center; margin-bottom: 10px;">
-        <img src="icon.png" alt="MirrorDroid" style="width: 64px; height: 64px; border-radius: 14px; box-shadow: 0 4px 14px rgba(0,0,0,0.5);">
+      <div class="brand-hero">
+        <div class="dynamic-emblem-wrap">
+          <img src="icon.png" alt="MirrorDroid" style="width: 68px; height: 68px; border-radius: 16px; object-fit: contain;" />
+        </div>
+        <h1>Mirror<span>Droid</span> Mobile</h1>
+        <p class="desc">Transmisi &amp; Kontrol Layar Laptop secara Real-Time</p>
       </div>
-      <h1>MirrorDroid Mobile Web</h1>
-      <p class="desc">Akses & Kontrol Layar Laptop via WebRTC</p>
 
       <!-- Auth State Section -->
       <div id="auth-unlogged">
         <!-- Recommended Instant Local Test Button -->
         <button class="btn btn-primary" onclick="loginDevMode()" style="font-size: 15px; padding: 14px;">
-          ⚡ Uji Coba Cepat (Mode Pengembang)
+          ✦ Hubungkan Instan (Tanpa Konfigurasi)
         </button>
-        <p style="font-size: 11px; color: #8b949e; text-align: center; margin: 6px 0 14px 0;">
-          Langsung terhubung ke laptop di Wi-Fi tanpa perlu akun Google.
+        <p style="font-size: 11.5px; color: var(--text-secondary); text-align: center; margin: 7px 0 14px 0;">
+          Langsung tersambung ke laptop di Wi-Fi atau tautan aktif.
         </p>
 
-        <div style="text-align: center; font-size: 11px; color: #484f58; margin: 12px 0 8px 0;">— ATAU LOGIN GOOGLE —</div>
+        <div id="network-mode-badge" style="margin-bottom: 12px; font-size: 11.5px; text-align: center; padding: 8px 12px; border-radius: 14px; background: rgba(9, 14, 25, 0.72); border: 1px solid var(--border-soft); color: var(--text-secondary);">
+          Mendeteksi jaringan koneksi...
+        </div>
 
-        <!-- Official Google Sign-In Button Container -->
-        <div id="google-btn-container" style="display: flex; justify-content: center; margin-bottom: 6px;"></div>
-        <p style="font-size: 10px; color: #6e7681; text-align: center;">
-          *Memerlukan OAuth Client ID tipe Web dengan origin terdaftar.
-        </p>
+        <div class="section-divider">Atau Login Akun Google</div>
+
+        <!-- Native Android App Chrome Loopback Login (shown automatically inside MirrorDroid APK) -->
+        <div id="native-google-wrap" style="display: none; margin-bottom: 10px;">
+          <button class="btn btn-google-native" id="btn-native-google" onclick="startNativeGoogleLogin()">
+            ◈ Login Akun Google (Chrome Android)
+          </button>
+        </div>
+
+        <!-- 6-Digit Google Bridge Code (works on any Wi-Fi IP & TryCloudflare without origin_mismatch) -->
+        <div id="google-bridge-wrap" style="background: rgba(9, 14, 25, 0.75); border: 1px solid var(--border-soft); border-radius: 18px; padding: 14px; margin-bottom: 10px;">
+          <div style="font-size: 12.5px; font-weight: 700; color: var(--text-primary); margin-bottom: 4px;">
+            Masuk Google via Kode 6 Digit (Dari Laptop)
+          </div>
+          <div style="font-size: 11.5px; color: var(--text-secondary); margin-bottom: 10px; line-height: 1.45;">
+            Buka Tab <b>Akun Google</b> di laptop &rarr; klik <b>Buat Kode Login HP</b>, lalu masukkan kodenya:
+          </div>
+          <div style="display: flex; gap: 8px; align-items: stretch;">
+            <input id="google-bridge-pin" type="text" inputmode="numeric" maxlength="6" placeholder="123456"
+              style="flex: 1; min-width: 0; min-height: 44px; padding: 8px 12px; background: #0D1424; color: var(--text-primary); border: 1px solid rgba(56, 189, 248, 0.28); border-radius: 13px; font-size: 16px; letter-spacing: 4px; text-align: center; font-weight: 800;" />
+            <button class="btn btn-primary" id="btn-claim-bridge" onclick="claimGoogleBridgePin()" style="width: auto; min-height: 44px; padding: 0 18px; margin-top: 0; white-space: nowrap;">
+              Masuk
+            </button>
+          </div>
+          <div id="google-bridge-error" style="display: none; margin-top: 6px; font-size: 11.5px; color: var(--accent-danger);"></div>
+        </div>
+
+        <!-- Official Google Sign-In Button Container (shown directly on localhost/registered HTTPS origins) -->
+        <div id="google-web-wrap">
+          <div id="google-btn-container" style="display: flex; justify-content: center; margin-bottom: 6px;"></div>
+        </div>
+
+        <details id="google-web-fallback-details" style="display: none; margin-bottom: 6px;">
+          <summary style="font-size: 11.5px; color: var(--text-secondary); cursor: pointer; text-align: center; padding: 6px 0;">
+            Tampilkan tombol Google Web (khusus domain terdaftar di Google Cloud)
+          </summary>
+          <div id="google-btn-fallback-slot" style="display: flex; justify-content: center; margin-top: 8px;"></div>
+        </details>
+
+        <div id="google-origin-note" style="margin-top: 10px; font-size: 11.5px; color: var(--text-secondary); background: rgba(9, 14, 25, 0.72); border: 1px solid var(--border-soft); border-radius: 14px; padding: 11px 13px; text-align: left; line-height: 1.5; display: none;"></div>
       </div>
 
       <div id="auth-logged" style="display: none;">
@@ -142,7 +715,7 @@
 
         <div class="section-title">
           <span>Daftar Laptop Aktif (Online)</span>
-          <span style="font-size: 11px; font-weight: normal; cursor: pointer; color: #58a6ff;" onclick="fetchDevices()">🔄 Refresh</span>
+          <span style="font-size: 11.5px; font-weight: 700; cursor: pointer; color: var(--accent-cyan);" onclick="fetchDevices()">↻ Refresh</span>
         </div>
 
         <div class="device-list" id="device-list-container">
@@ -151,6 +724,12 @@
           </div>
         </div>
       </div>
+
+      <div id="apk-change-link-wrap" style="display:none; margin-top: 14px; text-align: center;">
+        <button class="btn btn-dev btn-sm" style="width:100%;" onclick="if(window.MirrorDroidApp) window.MirrorDroidApp.openSetup();">
+          ⚙ Ganti Link Komputer / Scan Wi-Fi Ulang
+        </button>
+      </div>
     </div>
   </div>
 
@@ -158,8 +737,8 @@
   <div id="modal-waiting">
     <div class="modal-box">
       <div class="spinner"></div>
-      <h3 style="font-size: 16px; margin-bottom: 8px; color: #f0f6fc;">Menghubungkan ke Laptop</h3>
-      <p id="modal-waiting-text" style="font-size: 12px; color: #8b949e; line-height: 1.5; margin-bottom: 18px;">
+      <h3 style="font-size: 16px; margin-bottom: 8px; color: var(--text-primary);">Menghubungkan ke Laptop</h3>
+      <p id="modal-waiting-text" style="font-size: 12.5px; color: var(--text-secondary); line-height: 1.5; margin-bottom: 18px;">
         Meminta izin ke laptop...<br>
         Silakan konfirmasi di layar laptop Anda (Lihat Saja / Izinkan Kontrol).
       </p>
@@ -173,12 +752,339 @@
       <span class="dot-online"></span>
       <span id="hud-text">LIVE | Menghubungkan...</span>
     </div>
-    <div class="hud-controls">
-      <button class="hud-btn" id="btn-fit" onclick="toggleFit()">Ubah Ukuran</button>
+    <div class="hud-controls" id="hud-controls">
+      <button class="hud-btn" id="btn-keyboard" onclick="toggleVirtualKeyboard()">⌨ Keyboard</button>
+      <button class="hud-btn" id="btn-rotate" onclick="toggleLandscape()">⟳ Landscape</button>
+      <button class="hud-btn" id="btn-fit" onclick="toggleFit()">Rasio: Penuh</button>
+      <button class="hud-btn" id="btn-fullscreen" onclick="toggleMobileFullscreen()">⛶ Full</button>
+      <button class="hud-btn" onclick="toggleHudVisibility()" title="Sembunyikan / Tampilkan Tombol">◉</button>
       <button class="hud-btn btn-danger" onclick="disconnect()">Tutup</button>
     </div>
-    <div id="touch-overlay"></div>
-    <video id="remote-video" autoplay playsinline muted></video>
+    <!-- Floating Ball (Toggle Appear / Disappear) -->
+    <div id="oslink-fab" onclick="toggleSidebarMenu()" title="Buka Menu MirrorDroid">
+      ⚙
+    </div>
+
+    <!-- OSLink Right Edge Sidebar Menu (Replica of Image 2) -->
+    <div id="oslink-sidebar">
+      <button class="oslink-btn" id="btn-tab-tool" onclick="toggleSubmenu('tool')" title="Peralatan Sistem">
+        <svg viewBox="0 0 24 24"><path d="M4 4h7v7H4zm0 9h7v7H4zm9-9h7v7h-7zm0 9h7v7h-7z"/></svg>
+        <span>Tool</span>
+      </button>
+      <button class="oslink-btn" id="btn-tab-keyboard" onclick="toggleVirtualKeyboard()" title="Papan Ketik PC">
+        <svg viewBox="0 0 24 24"><path d="M20 5H4c-1.1 0-1.99.9-1.99 2L2 17c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 2H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z"/></svg>
+        <span>Keyboard</span>
+      </button>
+      <button class="oslink-btn" id="btn-tab-desktop" onclick="goToDesktop()" title="Beralih ke Desktop (Win+D)">
+        <svg viewBox="0 0 24 24"><path d="M21 2H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h7v2H8v2h8v-2h-2v-2h7c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H3V4h18v12z"/></svg>
+        <span>Desktop</span>
+      </button>
+      <button class="oslink-btn" id="btn-tab-window" onclick="toggleSubmenu('window')" title="Manajemen Jendela">
+        <svg viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-2 10h-4v4h-2v-4H7v-2h4V7h2v4h4v2z"/></svg>
+        <span>Window</span>
+      </button>
+      <button class="oslink-btn btn-close" onclick="toggleSidebarMenu(false)" title="Sembunyikan Sidebar">
+        <svg viewBox="0 0 24 24"><path d="M8.59 16.59L13.17 12 8.59 7.41 10 6l6 6-6 6-1.41-1.41z"/></svg>
+        <span>Tutup</span>
+      </button>
+      <div class="osl-wifi-badge" id="osl-wifi-badge" title="Status Jaringan">
+        <svg viewBox="0 0 24 24"><path d="M12 4C7.31 4 3.07 5.9 0 8.98L12 21 24 8.98C20.93 5.9 16.69 4 12 4zm0 3.5c3.62 0 6.94 1.34 9.5 3.58L12 18.3 2.5 11.08C5.06 8.84 8.38 7.5 12 7.5z"/></svg>
+        <span id="osl-wifi-ping" style="font-size: 8.5px;">--ms</span>
+      </div>
+    </div>
+
+    <!-- OSLink Flyout Drawers -->
+    <div id="drawer-tool" class="oslink-drawer">
+      <div class="drawer-title">Peralatan PC (Tool)</div>
+      <button class="drawer-item" onclick="goToDesktop()">
+        <svg viewBox="0 0 24 24"><path d="M4 6h16v10H4V6zm18-2H2v14h20V4zm-2 16H4v2h16v-2z"/></svg>
+        <span>Desktop (Win+D)</span>
+      </button>
+      <button class="drawer-item" onclick="toggleSubmenu('desktop')">
+        <svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg>
+        <span>Pengaturan Layar</span>
+      </button>
+      <button class="drawer-item" onclick="sendPowerAction('lock')">
+        <svg viewBox="0 0 24 24"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/></svg>
+        <span>Kunci PC (Lock)</span>
+      </button>
+      <button class="drawer-item" onclick="sendPowerAction('task_manager')">
+        <svg viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 14l-4-4h3V7h2v6h3l-4 4z"/></svg>
+        <span>Task Manager</span>
+      </button>
+      <button class="drawer-item" onclick="toggleBlackScreenCurtain()">
+        <svg viewBox="0 0 24 24"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/></svg>
+        <span id="lbl-black-curtain">Tirai Layar (Privasi)</span>
+      </button>
+      <button class="drawer-item" onclick="confirmSystemReboot()">
+        <svg viewBox="0 0 24 24"><path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/></svg>
+        <span>Restart Laptop</span>
+      </button>
+      <button class="drawer-item danger" onclick="confirmSystemShutdown()">
+        <svg viewBox="0 0 24 24"><path d="M13 3h-2v10h2V3zm4.83 2.17l-1.42 1.42C17.99 7.86 19 9.81 19 12c0 3.87-3.13 7-7 7s-7-3.13-7-7c0-2.19 1.01-4.14 2.58-5.42L6.17 5.17C4.23 6.82 3 9.26 3 12c0 4.97 4.03 9 9 9s9-4.03 9-9c0-2.74-1.23-5.18-3.17-6.83z"/></svg>
+        <span>Matikan Laptop</span>
+      </button>
+      <button class="drawer-item danger" onclick="promptQuitSession()">
+        <svg viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        <span>Keluar Sesi</span>
+      </button>
+    </div>
+
+    <div id="drawer-desktop" class="oslink-drawer">
+      <div class="drawer-title">Tampilan & Kontrol</div>
+      <button class="drawer-item" onclick="toggleFit()">
+        <svg viewBox="0 0 24 24"><path d="M15 3l2.3 2.3-2.89 2.87 1.42 1.42L18.7 6.7 21 9V3h-6zM3 9l2.3-2.3 2.87 2.89 1.42-1.42L6.7 5.3 9 3H3v6zm6 12l-2.3-2.3 2.89-2.87-1.42-1.42L5.3 17.3 3 15v6h6zm12-6l-2.3 2.3-2.87-2.89-1.42 1.42 2.89 2.87L15 21h6v-6z"/></svg>
+        <span id="drawer-lbl-fit">Rasio: Penuh</span>
+      </button>
+      <button class="drawer-item" onclick="toggleLandscape()">
+        <svg viewBox="0 0 24 24"><path d="M16.48 2.52c3.27 1.55 5.61 4.72 5.97 8.48h1.5C23.44 4.84 18.29 0 12 0l-.66.03 3.81 3.81 1.33-1.32zm-12.96 18c-3.27-1.55-5.61-4.72-5.97-8.48H-4C-3.44 18.16 1.71 23 8 23l.66-.03-3.81-3.81-1.33 1.32z"/></svg>
+        <span>Putar Layar</span>
+      </button>
+      <button class="drawer-item" onclick="toggleMobileFullscreen()">
+        <svg viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
+        <span>Layar Penuh (Full)</span>
+      </button>
+      <button class="drawer-item" onclick="toggleMouseWidget()">
+        <svg viewBox="0 0 24 24"><path d="M13 1.07V9h7c0-4.08-3.05-7.44-7-7.93zM4 15c0 4.42 3.58 8 8 8s8-3.58 8-8v-4H4v4zm7-13.93C7.05 1.56 4 4.92 4 9h7V1.07z"/></svg>
+        <span id="drawer-lbl-mousewidget">Mouse Widget: ON</span>
+      </button>
+      <button class="drawer-item" onclick="toggleRightScrollStrip()">
+        <svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 14h-2v-4H8l4-4 4 4h-3v4z"/></svg>
+        <span id="drawer-lbl-scrollstrip">Scroll Kanan: ON</span>
+      </button>
+      <button class="drawer-item" onclick="toggleMouseIndicator()">
+        <svg viewBox="0 0 24 24"><path d="M13.64 21.97C13.14 22.21 12.54 22 12.31 21.5L10.13 16.76L7.62 18.77C7.3 19.03 6.83 18.8 6.83 18.39V2.61C6.83 2.2 7.3 1.97 7.62 2.23L19.17 11.47C19.49 11.73 19.37 12.25 18.96 12.35L15.39 13.25L17.57 18C17.81 18.5 17.6 19.1 17.1 19.33L13.64 21.97Z"/></svg>
+        <span id="drawer-lbl-cursor">Kursor: ON</span>
+      </button>
+      <button class="drawer-item" onclick="toggleMinimap()">
+        <svg viewBox="0 0 24 24"><path d="M21 3H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H3V5h18v14zM5 15h6v4H5zm0-8h6v6H5zm8 4h6v8h-6zm0-4h6v2h-6z"/></svg>
+        <span id="drawer-lbl-minimap">Layar Tambahan: OFF</span>
+      </button>
+      <button class="drawer-item" onclick="toggleSingleTapOpen()">
+        <svg viewBox="0 0 24 24"><path d="M9 11.24V7.5a2.5 2.5 0 0 1 5 0v3.74c1.21-.81 2-2.18 2-3.74a4.5 4.5 0 0 0-9 0c0 1.56.79 2.93 2 3.74zm9.84 4.63l-4.54-2.26c-.17-.07-.35-.11-.54-.11H13v-6c0-.83-.67-1.5-1.5-1.5S10 6.67 10 7.5v10.74l-3.44-.72c-.08-.02-.17-.02-.25-.02-.37 0-.7.15-.94.39l-.88.89 4.95 4.95c.27.27.65.44 1.06.44h7.5c.78 0 1.44-.59 1.53-1.37l.63-5.02c.07-.49-.13-.98-.32-1.28z"/></svg>
+        <span id="drawer-lbl-singletap">Ketuk 1x Buka Ikon: ON</span>
+      </button>
+
+      <div class="drawer-title" style="margin-top:6px;">Lompat Sudut Layar</div>
+      <div class="corner-grid">
+        <button class="corner-btn" onclick="jumpToCorner('tl', event)">↖ Kiri Atas</button>
+        <button class="corner-btn" onclick="jumpToCorner('tr', event)">↗ Kanan Atas</button>
+        <button class="corner-btn" onclick="jumpToCorner('bl', event)">↙ Start Menu</button>
+        <button class="corner-btn" onclick="jumpToCorner('br', event)">↘ Tray / Jam</button>
+      </div>
+
+      <div class="drawer-title" style="margin-top:6px;">Zoom & Skala Layar</div>
+      <div style="display:flex; gap:6px;">
+        <button class="drawer-item" style="flex:1; justify-content:center; padding:6px 4px;" onclick="zoomInStep()">
+          <svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+          <span>Zoom (+)</span>
+        </button>
+        <button class="drawer-item" style="flex:1; justify-content:center; padding:6px 4px;" onclick="zoomOutStep()">
+          <svg viewBox="0 0 24 24"><path d="M19 13H5v-2h14v2z"/></svg>
+          <span>Zoom (−)</span>
+        </button>
+      </div>
+      <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 4px;">
+        <button class="corner-btn" onclick="setZoomLevel(0.55)">🔍 50% OSLink</button>
+        <button class="corner-btn" onclick="resetZoom()">⟲ 100% Pas</button>
+        <button class="corner-btn" onclick="setZoomLevel(1.5)">🔎 150% Detail</button>
+        <button class="corner-btn" onclick="setZoomLevel(2.0)">🔬 200% Mikro</button>
+      </div>
+      <button class="drawer-item" style="margin-top:5px;" onclick="resetZoom()">
+        <svg viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg>
+        <span>Reset Posisi & Zoom</span>
+      </button>
+      <button class="drawer-item" onclick="toggleSidebarMenu(false)">
+        <svg viewBox="0 0 24 24"><path d="M8.59 16.59L13.17 12 8.59 7.41 10 6l6 6-6 6-1.41-1.41z"/></svg>
+        <span>Sembunyikan Sidebar</span>
+      </button>
+    </div>
+
+    <div id="drawer-window" class="oslink-drawer">
+      <div class="drawer-title">Manajemen Jendela</div>
+      <button class="drawer-item" onclick="sendHotkey(['alt','tab'])">
+        <svg viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14zM8 15h8v2H8zm0-4h8v2H8zm0-4h8v2H8z"/></svg>
+        <span>Ganti Jendela (Alt+Tab)</span>
+      </button>
+      <button class="drawer-item" onclick="sendPowerAction('minimize_all')">
+        <svg viewBox="0 0 24 24"><path d="M6 19h12v2H6z"/></svg>
+        <span>Minimalkan Semua (Win+M)</span>
+      </button>
+      <button class="drawer-item danger" onclick="sendPowerAction('close_window')">
+        <svg viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        <span>Tutup Jendela (Alt+F4)</span>
+      </button>
+    </div>
+
+    <!-- OSLink Cross Mouse Controller (Replica of Image 2) -->
+    <div id="oslink-mouse-widget" class="oslink-mouse-widget">
+      <div class="omw-cross-bg"></div>
+      <button class="omw-close-btn" onclick="toggleMouseWidget(false)" title="Tutup">✕</button>
+
+      <!-- Top Petal: Roll (Mouse Wheel) -->
+      <div class="omw-petal omw-top" id="omw-petal-roll">
+        <svg viewBox="0 0 24 24"><path d="M12 2C9.24 2 7 4.24 7 7v10c0 2.76 2.24 5 5 5s5-2.24 5-5V7c0-2.76-2.24-5-5-5zm3 15c0 1.66-1.34 3-3 3s-3-1.34-3-3V7c0-1.66 1.34-3 3-3s3 1.34 3 3v10zm-4-8h2v4h-2V9z"/></svg>
+        <span>Roll</span>
+      </div>
+
+      <!-- Left Petal: Left Click / Drag -->
+      <div class="omw-petal omw-left" id="omw-petal-left">
+        <span>Left</span>
+      </div>
+
+      <!-- Center Hub: 4-Way Arrow Nub (Pan & Drag Mouse Cursor) -->
+      <div class="omw-center-hub" id="omw-center-hub">
+        <svg viewBox="0 0 24 24"><path d="M12 2L8 6h3v5H6V8L2 12l4 4v-3h5v5H8l4 4 4-4h-3v-5h5v3l4-4-4-4v3h-5V6h3l-4-4z"/></svg>
+      </div>
+
+      <!-- Right Petal: Right Click -->
+      <div class="omw-petal omw-right" id="omw-petal-right">
+        <span>Right</span>
+      </div>
+
+      <!-- Bottom Petal: Middle Click -->
+      <div class="omw-petal omw-bottom" id="omw-petal-middle">
+        <span>Middle</span>
+      </div>
+    </div>
+
+    <!-- Floating Draggable Mouse Orb (Opens Cross Mouse Widget) -->
+    <div id="oslink-mouse-orb" class="oslink-mouse-orb" onclick="toggleMouseWidget()" title="Buka Mouse Controller">
+      <svg viewBox="0 0 24 24"><path d="M13 1.07V9h7c0-4.08-3.05-7.44-7-7.93zM4 15c0 4.42 3.58 8 8 8s8-3.58 8-8v-4H4v4zm7-13.93C7.05 1.56 4 4.92 4 9h7V1.07z"/></svg>
+    </div>
+
+    <!-- Right-Edge Dedicated Vertical Scroll Strip ("fitur scroll di kanan untuk scroll di page") -->
+    <div id="oslink-right-scrollstrip" class="oslink-right-scrollstrip">
+      <div class="rss-arrow" id="rss-btn-up">▲</div>
+      <div class="rss-track" id="rss-track">
+        <div class="rss-thumb" id="rss-thumb"></div>
+      </div>
+      <div class="rss-arrow" id="rss-btn-down">▼</div>
+    </div>
+
+    <!-- Privacy Black Screen Curtain -->
+    <div id="black-screen-curtain">
+      <div style="color: #64748B; font-size: 14px; font-weight: 600;">🔒 Tirai Layar Privasi Aktif</div>
+      <div style="color: #94A3B8; font-size: 12px;">Sentuh tombol di bawah untuk membuka kembali</div>
+      <button class="tp-btn" style="background:#0284C7;color:#FFF;padding:8px 18px;" onclick="toggleBlackScreenCurtain(false)">Buka Tirai Layar</button>
+    </div>
+
+    <!-- Virtual Mouse Bottom Action Bar (Trackpad Mode) -->
+    <div id="trackpad-bar">
+      <button class="tp-btn" onpointerdown="sendTrackpadBarAction('left', 'down')" onpointerup="sendTrackpadBarAction('left', 'up')">Klik Kiri</button>
+      <button class="tp-btn" onclick="sendTrackpadBarAction('left', 'double_click')">Dobel Klik</button>
+      <button class="tp-btn" onclick="sendTrackpadBarAction('right', 'click')">Klik Kanan</button>
+      <button class="tp-btn" onclick="sendTrackpadBarAction('middle', 'click')">Tengah</button>
+      <button class="tp-btn tp-scroll" id="tp-scroll-up" title="Scroll Ke Atas">▲ Scroll</button>
+      <button class="tp-btn tp-scroll" id="tp-scroll-down" title="Scroll Ke Bawah">▼ Scroll</button>
+    </div>
+
+    <!-- Confirm Quit Dialog (Matching OSLink Prompt) -->
+    <div id="modal-quit">
+      <div class="quit-card">
+        <h3>Keluar dari Sesi Desktop</h3>
+        <p>Apakah Anda yakin ingin keluar? Layar komputer tetap aman dan dapat dihubungkan kembali kapan saja.</p>
+        <div class="quit-actions">
+          <button class="btn-cancel" onclick="closeQuitModal()">Batal</button>
+          <button class="btn-quit" onclick="confirmQuitSession()">Keluar</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="video-stage">
+      <video id="remote-video" autoplay playsinline muted poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></video>
+      <img id="fallback-img" alt="Desktop Screen" style="display: none; width: 100%; height: 100%; object-fit: fill; pointer-events: none; background: #000000;" />
+      <div id="stage-loader" style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #070B12; z-index: 5; pointer-events: none;">
+        <div class="spinner" style="width: 38px; height: 38px; border: 3px solid rgba(56,189,248,0.2); border-top-color: #38BDF8; border-radius: 50%; animation: spin 0.8s linear infinite;"></div>
+        <div id="loader-msg" style="margin-top: 14px; font-size: 13px; color: #94A3B8; font-weight: 500;">Menghubungkan transmisi layar...</div>
+      </div>
+      <div id="touch-overlay"></div>
+      <div id="touch-feedback"></div>
+
+      <!-- Virtual Mouse Pointer Indicator for Mobile Phone Screen -->
+      <div id="virtual-cursor" class="virtual-cursor">
+        <svg viewBox="0 0 28 28" class="cursor-svg">
+          <defs>
+            <filter id="cursor-shadow" x="-30%" y="-30%" width="160%" height="160%">
+              <feDropShadow dx="1.5" dy="2.5" stdDeviation="2.5" flood-color="rgba(0,0,0,0.75)" />
+            </filter>
+          </defs>
+          <path d="M4 2 L22 13.5 L13.5 15.2 L18 24 L14.5 25.5 L10 16.8 L4 21.5 Z"
+                fill="#00D2FF" stroke="#FFFFFF" stroke-width="1.8" stroke-linejoin="round" filter="url(#cursor-shadow)" />
+          <path d="M6.2 5.5 L17.5 13 L12.5 14.1 L15.6 20.2 L13.8 21 L10.8 15 L6.8 18.2 Z"
+                fill="#FFFFFF" opacity="0.95" />
+        </svg>
+        <div class="cursor-ripple" id="cursor-ripple"></div>
+      </div>
+    </div>
+
+    <!-- OSLink Zoom Floating HUD Pill -->
+    <div id="oslink-zoom-hud" class="oslink-zoom-hud">
+      <button class="zoom-btn" onclick="zoomOutStep()" title="Perkecil (−)">−</button>
+      <span id="zoom-hud-val" class="zoom-val" onclick="resetZoom()" title="Reset ke 100%">100%</span>
+      <button class="zoom-btn" onclick="zoomInStep()" title="Perbesar (+)">+</button>
+      <button id="zoom-hud-reset" class="zoom-btn zoom-reset" onclick="resetZoom()" title="Reset Layar (100% Pas)" style="display:none;">↺</button>
+      <button id="zoom-hud-minimap" class="zoom-btn" onclick="toggleMinimap()" title="Buka/Tutup Layar Tambahan (Minimap)">🗺</button>
+    </div>
+
+    <!-- OSLink Layar Tambahan (Minimap Radar & Corner Navigator) -->
+    <div id="oslink-minimap" class="oslink-minimap">
+      <div class="minimap-header" id="minimap-drag-bar" title="Sentuh & geser 1 jari di sini untuk memindahkan posisi layar mini">
+        <span class="minimap-title">
+          <span style="font-size: 13px; margin-right: 2px;">⠿</span>
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="#38BDF8"><path d="M21 3H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H3V5h18v14zM5 15h6v4H5zm0-8h6v6H5zm8 4h6v8h-6zm0-4h6v2h-6z"/></svg>
+          Layar Mini (Geser 1 Jari)
+        </span>
+        <button class="minimap-btn-close" onclick="toggleMinimap(false)" title="Tutup Layar Tambahan">✕</button>
+      </div>
+      <div class="minimap-body" id="minimap-body" title="Sentuh atau geser 1 jari di sini untuk menavigasi sudut layar laptop">
+        <div class="minimap-desktop-mock" id="minimap-mock">
+          <div class="mock-icons"></div>
+          <div class="mock-taskbar">
+            <span class="mock-win-start">⊞</span>
+          </div>
+        </div>
+        <div class="minimap-viewport-frame" id="minimap-viewport-frame"></div>
+        <div class="minimap-corner-pin pin-tl" onclick="jumpToCorner('tl', event)" title="Pojok Kiri Atas (Desktop)">↖</div>
+        <div class="minimap-corner-pin pin-tr" onclick="jumpToCorner('tr', event)" title="Pojok Kanan Atas (Tutup)">↗</div>
+        <div class="minimap-corner-pin pin-bl" onclick="jumpToCorner('bl', event)" title="Pojok Kiri Bawah (Start Menu)">↙</div>
+        <div class="minimap-corner-pin pin-br" onclick="jumpToCorner('br', event)" title="Pojok Kanan Bawah (Tray / Jam)">↘</div>
+      </div>
+      <div class="minimap-footer">
+        <button class="minimap-action-btn" onclick="jumpToCorner('bl', event)">⊞ Start Menu</button>
+        <button class="minimap-action-btn" onclick="jumpToCorner('br', event)">🕒 Tray / Jam</button>
+        <button class="minimap-action-btn" onclick="jumpToCorner('tl', event)">↖ Kiri Atas</button>
+        <button class="minimap-action-btn" onclick="jumpToCorner('tr', event)">↗ Tutup [✕]</button>
+      </div>
+    </div>
+
+    <div id="vk-dock">
+      <div id="vk-row-input">
+        <input id="vk-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+               placeholder="Ketik teks ke laptop..." />
+        <button class="vk-key" onclick="sendSpecialKey('backspace')">⌫</button>
+        <button class="vk-key" style="background:#238636;border-color:#2ea043;" onclick="sendSpecialKey('enter')">↵ Enter</button>
+        <button class="vk-key" onclick="toggleVirtualKeyboard(false)">✕</button>
+      </div>
+      <div id="vk-keys">
+        <button class="vk-key" onclick="sendSpecialKey('space')">Spasi</button>
+        <button class="vk-key" onclick="sendSpecialKey('tab')">Tab</button>
+        <button class="vk-key" onclick="sendSpecialKey('escape')">Esc</button>
+        <button class="vk-key" onclick="sendSpecialKey('left')">◀</button>
+        <button class="vk-key" onclick="sendSpecialKey('up')">▲</button>
+        <button class="vk-key" onclick="sendSpecialKey('down')">▼</button>
+        <button class="vk-key" onclick="sendSpecialKey('right')">▶</button>
+        <button class="vk-key" onclick="sendSpecialKey('delete')">Del</button>
+        <button class="vk-key" onclick="sendHotkey(['ctrl','a'])">Ctrl+A</button>
+        <button class="vk-key" onclick="sendHotkey(['ctrl','c'])">Ctrl+C</button>
+        <button class="vk-key" onclick="sendHotkey(['ctrl','v'])">Ctrl+V</button>
+        <button class="vk-key" onclick="sendHotkey(['ctrl','z'])">Ctrl+Z</button>
+        <button class="vk-key" onclick="sendHotkey(['alt','tab'])">Alt+Tab</button>
+        <button class="vk-key" onclick="sendHotkey(['cmd','d'])">Win+D</button>
+        <button class="vk-key" onclick="sendSpecialKey('win')">⊞ Win</button>
+        <button class="vk-key" onclick="sendSpecialKey('f5')">F5</button>
+      </div>
+    </div>
   </div>
 
   <script>
@@ -196,20 +1102,298 @@
     let lastPingTime = 0;
     let isRemoteDescriptionSet = false;
     let candidateQueue = [];
-    let activeSessionPermission = "view";
+    let activeSessionPermission = "control";
+    let videoNaturalWidth = 1366;
+    let videoNaturalHeight = 768;
+    let displayMode = "fit"; // Default to "fit" for exact 1:1 pixel-perfect touch alignment without offset
+    let isLandscapeLocked = false;
+    let isHudMinimized = false;
+
+    const urlParams = new URLSearchParams(window.location.search);
+    const hashParams = new URLSearchParams((window.location.hash || '').replace(/^#/, ''));
+    const pathMatch = (window.location.pathname || '').match(/^\/c\/([^/]+)/i);
+    const pathDeviceId = pathMatch ? decodeURIComponent(pathMatch[1]) : '';
+    const linkHostKey = hashParams.get('k') || urlParams.get('k') || '';
+    const linkGooglePin = hashParams.get('gpin') || urlParams.get('gpin') || '';
+    const isQuickAutoLogin = Boolean(pathDeviceId || linkHostKey || urlParams.get('quick') === '1' || urlParams.get('autoconnect') === '1');
+    const isAutoConnect = Boolean(pathDeviceId || urlParams.get('autoconnect') === '1');
+    const preferredDeviceId = urlParams.get('device') || pathDeviceId || '';
+    let hasTriggeredAutoPair = false;
+    let manualDisconnectThisSession = false;
+
+    function isInNativeApk() {
+      return Boolean(window.MirrorDroidApp && typeof window.MirrorDroidApp.startGoogleLogin === 'function');
+    }
+
+    function isOriginRestrictedForGis() {
+      const host = (window.location.hostname || '').toLowerCase();
+      const isIpv4 = /^\d{1,3}(\.\d{1,3}){3}$/.test(host) && host !== '127.0.0.1';
+      const isTryCloudflare = host.endsWith('.trycloudflare.com');
+      const isLocalhost = host === 'localhost' || host === '127.0.0.1';
+      const isNonHttpsRemote = window.location.protocol !== 'https:' && !isLocalhost;
+      return isInNativeApk() || isIpv4 || isTryCloudflare || isNonHttpsRemote;
+    }
+
+    function getMobileIdentity() {
+      if (window.MirrorDroidApp && typeof window.MirrorDroidApp.getMobileDeviceId === 'function') {
+        return {
+          mobileDeviceId: window.MirrorDroidApp.getMobileDeviceId(),
+          mobileName: window.MirrorDroidApp.getMobileDeviceName() || 'MirrorDroid Android'
+        };
+      }
+      let storedId = localStorage.getItem('mirrordroid_mobile_device_id');
+      if (!storedId) {
+        const rand = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+        storedId = 'WEB-' + rand;
+        localStorage.setItem('mirrordroid_mobile_device_id', storedId);
+      }
+      const isAndroid = /Android/i.test(navigator.userAgent);
+      return {
+        mobileDeviceId: storedId,
+        mobileName: isAndroid ? 'Browser HP Android' : 'Web Browser'
+      };
+    }
+
+    function updateDynamicNetworkBanner() {
+      const badge = document.getElementById('network-mode-badge');
+      const note = document.getElementById('google-origin-note');
+      const nativeWrap = document.getElementById('native-google-wrap');
+      const webWrap = document.getElementById('google-web-wrap');
+      const fallbackDetails = document.getElementById('google-web-fallback-details');
+      const fallbackSlot = document.getElementById('google-btn-fallback-slot');
+      const gsiBtnContainer = document.getElementById('google-btn-container');
+
+      const host = window.location.hostname;
+      const isHttps = window.location.protocol === 'https:';
+      const isIpv4 = /^\d{1,3}(\.\d{1,3}){3}$/.test(host) && host !== '127.0.0.1';
+
+      if (nativeWrap) {
+        nativeWrap.style.display = isInNativeApk() ? 'block' : 'none';
+      }
+
+      if (isOriginRestrictedForGis()) {
+        if (webWrap) webWrap.style.display = 'none';
+        if (fallbackDetails && fallbackSlot && gsiBtnContainer && gsiBtnContainer.parentElement !== fallbackSlot) {
+          fallbackSlot.appendChild(gsiBtnContainer);
+          fallbackDetails.style.display = 'block';
+        }
+      } else {
+        if (webWrap) webWrap.style.display = 'block';
+        if (fallbackDetails) fallbackDetails.style.display = 'none';
+      }
+
+      if (isHttps) {
+        badge.innerHTML = '◈ <b style="color:#00F29B;">Mode Global (HTTPS / Internet)</b> · Bisa diakses dari jaringan mana saja';
+        badge.style.borderColor = 'rgba(16, 185, 129, 0.35)';
+        note.style.display = isInNativeApk() ? 'none' : 'block';
+        if (!isInNativeApk()) {
+          note.innerHTML = '✦ Jika popup Google di browser memunculkan <code>origin_mismatch</code> pada domain sementara, gunakan <b>Kode 6 Digit</b> di atas dari aplikasi MirrorDroid laptop.';
+        }
+      } else if (isIpv4) {
+        badge.innerHTML = `● <b style="color:#00D2FF;">Wi-Fi Lokal</b> (${escapeHtml(host)}) · Gunakan Hubungkan Instan, APK Android, atau Kode 6 Digit`;
+        note.style.display = isInNativeApk() ? 'none' : 'block';
+        if (!isInNativeApk()) {
+          note.innerHTML = `✦ Domain Google Web menolak alamat IP lokal mentah (<code>${escapeHtml(host)}</code>). Gunakan <b>Hubungkan Instan</b>, <b>Kode 6 Digit</b> dari laptop, atau login langsung lewat <b>Aplikasi MirrorDroid APK</b>.`;
+        }
+      } else {
+        badge.innerHTML = `◈ Terhubung via <b>${escapeHtml(host)}</b>`;
+        note.style.display = 'none';
+      }
+    }
+
+    function startNativeGoogleLogin() {
+      if (isInNativeApk()) {
+        window.MirrorDroidApp.startGoogleLogin();
+      } else {
+        alert("Tombol ini khusus berjalan di Aplikasi MirrorDroid Android (.apk).");
+      }
+    }
+
+    window.onNativeGoogleLogin = async function(idToken) {
+      if (!idToken) return false;
+      manualDisconnectThisSession = false;
+      hasTriggeredAutoPair = false;
+      const ok = await loginWithToken(idToken, { name: "Pengguna Google", email: "" });
+      if (!ok) {
+        alert("Sesi Google tidak dapat diverifikasi oleh server.");
+      }
+      return ok;
+    };
+
+    async function claimGoogleBridgePin(overridePin) {
+      const inputEl = document.getElementById('google-bridge-pin');
+      const errEl = document.getElementById('google-bridge-error');
+      const btn = document.getElementById('btn-claim-bridge');
+      if (errEl) errEl.style.display = 'none';
+
+      const rawPin = (overridePin != null ? String(overridePin) : (inputEl ? inputEl.value : '')).replace(/\D/g, '').trim();
+      if (rawPin.length !== 6) {
+        if (errEl) {
+          errEl.innerText = 'Masukkan tepat 6 digit angka kode dari aplikasi MirrorDroid laptop.';
+          errEl.style.display = 'block';
+        }
+        return false;
+      }
+
+      if (btn) btn.disabled = true;
+      try {
+        const res = await fetch('/v1/auth/google-bridge/claim', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: rawPin })
+        });
+        const data = await res.json();
+        if (res.ok && data.status === 'authenticated' && data.idToken) {
+          authToken = data.idToken;
+          currentUser = data.user || { name: 'Pengguna Google', email: '' };
+          if (data.idToken.startsWith('hostkey_')) {
+            localStorage.setItem('mirrordroid_saved_hostkey', data.idToken);
+            if (window.MirrorDroidApp && typeof window.MirrorDroidApp.saveHostKey === 'function') {
+              window.MirrorDroidApp.saveHostKey(data.idToken, preferredDeviceId || pathDeviceId || '');
+            }
+          }
+          if (inputEl) inputEl.value = '';
+          onLoginSuccess();
+          return true;
+        }
+        if (errEl) {
+          errEl.innerText = data.error || 'Kode tidak valid atau sudah kedaluwarsa.';
+          errEl.style.display = 'block';
+        }
+      } catch (e) {
+        // Automatic 4G cellular cloud rendezvous fallback when local LAN IP is unreachable
+        let resolvedGlobal = '';
+        if (window.MirrorDroidApp && typeof window.MirrorDroidApp.queryPinRendezvous === 'function') {
+          try {
+            resolvedGlobal = window.MirrorDroidApp.queryPinRendezvous(rawPin) || '';
+          } catch (_) {}
+        }
+        if (!resolvedGlobal && window.crypto && crypto.subtle) {
+          try {
+            const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("mirrordroid_pin_" + rawPin));
+            const hex = Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
+            const ntfyMirrors = ['https://ntfy.adminforge.de', 'https://ntfy.sh', 'https://ntfy.tedomum.fr', 'https://ntfy.envs.net'];
+            const queries = ntfyMirrors.map(async (host) => {
+              const ctrl = new AbortController();
+              const t = setTimeout(() => ctrl.abort(), 3500);
+              try {
+                const renRes = await fetch(host + "/md_pin_" + hex + "/raw?poll=1&since=30m", { signal: ctrl.signal });
+                const renText = await renRes.text();
+                const lines = renText.split(/\r?\n/).filter(Boolean);
+                for (let i = lines.length - 1; i >= 0; i--) {
+                  try {
+                    const item = JSON.parse(lines[i]);
+                    if (item && item.globalUrl) return item.globalUrl;
+                  } catch (_) {}
+                }
+              } finally {
+                clearTimeout(t);
+              }
+              return '';
+            });
+            const found = await Promise.all(queries);
+            resolvedGlobal = found.find(Boolean) || '';
+          } catch (_) {}
+        }
+        if (resolvedGlobal && (resolvedGlobal.startsWith('https://') || resolvedGlobal.startsWith('http://'))) {
+          window.location.href = resolvedGlobal.replace(/\/+$/, '') + '/?pin=' + encodeURIComponent(rawPin);
+          return true;
+        }
+
+        if (errEl) {
+          errEl.innerText = 'Gagal menghubungi server laptop (pastikan laptop terhubung internet): ' + e.message;
+          errEl.style.display = 'block';
+        }
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+      return false;
+    }
 
     // 1. Fetch server status and Google Client ID
     async function initPage() {
-      try {
-        const res = await fetch('/v1/status');
-        const data = await res.json();
-        if (data.googleClientId) {
-          configuredGoogleClientId = data.googleClientId;
-        }
-      } catch (e) {
-        console.warn("Status fetch failed:", e);
+      if (window.MirrorDroidApp && typeof window.MirrorDroidApp.openSetup === 'function') {
+        const wrap = document.getElementById('apk-change-link-wrap');
+        if (wrap) wrap.style.display = 'block';
       }
-      initGoogleSignIn();
+      updateDynamicNetworkBanner();
+      setupMouseWidgetController();
+      setupRightScrollStrip();
+      setupDraggableOrbs();
+      async function syncGlobalUrlToNative() {
+        try {
+          const res = await fetch('/v1/status');
+          const data = await res.json();
+          if (data.googleClientId) {
+            configuredGoogleClientId = data.googleClientId;
+          }
+          if (data.globalUrl && window.MirrorDroidApp && typeof window.MirrorDroidApp.saveGlobalUrl === 'function') {
+            window.MirrorDroidApp.saveGlobalUrl(data.globalUrl);
+          }
+        } catch (e) {
+          console.warn("Status fetch failed:", e);
+        }
+      }
+      await syncGlobalUrlToNative();
+      setInterval(syncGlobalUrlToNative, 12000);
+
+      if (linkHostKey && linkHostKey.startsWith('hostkey_')) {
+        localStorage.setItem('mirrordroid_saved_hostkey', linkHostKey);
+      }
+      const activeKey = linkHostKey || (pathDeviceId ? localStorage.getItem('mirrordroid_saved_hostkey') || '' : '');
+
+      if (activeKey && activeKey.startsWith('hostkey_')) {
+        if (window.MirrorDroidApp && typeof window.MirrorDroidApp.saveHostKey === 'function') {
+          window.MirrorDroidApp.saveHostKey(activeKey, preferredDeviceId || pathDeviceId || '');
+        }
+        await loginWithToken(activeKey, { name: "Perangkat Terhubung", email: preferredDeviceId || "Link Permanen" });
+      } else if (linkGooglePin && /^\d{6}$/.test(linkGooglePin)) {
+        const claimed = await claimGoogleBridgePin(linkGooglePin);
+        if (!claimed) initGoogleSignIn();
+      } else if (window.MirrorDroidApp && typeof window.MirrorDroidApp.getSavedGoogleToken === 'function') {
+        let savedGoogle = window.MirrorDroidApp.getSavedGoogleToken();
+        let ok = false;
+        if (savedGoogle) {
+          ok = await loginWithToken(savedGoogle, { name: "Pengguna Google", email: "" });
+        }
+        if (!ok && typeof window.MirrorDroidApp.refreshSavedGoogleToken === 'function') {
+          const refreshed = window.MirrorDroidApp.refreshSavedGoogleToken();
+          if (refreshed) {
+            ok = await loginWithToken(refreshed, { name: "Pengguna Google", email: "" });
+          }
+        }
+        if (!ok) {
+          if (isQuickAutoLogin) {
+            await loginDevMode();
+          } else {
+            initGoogleSignIn();
+          }
+        }
+      } else if (isQuickAutoLogin) {
+        await loginDevMode();
+      } else {
+        initGoogleSignIn();
+      }
+    }
+
+    async function loginWithToken(token, fallbackUser) {
+      try {
+        const res = await fetch('/v1/auth/session', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token })
+        });
+        const data = await res.json();
+        if (data.status === 'authenticated') {
+          authToken = token;
+          currentUser = data.user || fallbackUser;
+          onLoginSuccess();
+          return true;
+        }
+      } catch (err) {
+        console.warn("Token auth error:", err);
+      }
+      return false;
     }
 
     function initGoogleSignIn() {
@@ -219,10 +1403,14 @@
           callback: handleGoogleCredentialResponse,
           auto_select: false
         });
-        google.accounts.id.renderButton(
-          document.getElementById("google-btn-container"),
-          { theme: "filled_blue", size: "large", width: 340, text: "signin_with" }
-        );
+        const btnTarget = document.getElementById("google-btn-container");
+        if (btnTarget) {
+          btnTarget.innerHTML = '';
+          google.accounts.id.renderButton(
+            btnTarget,
+            { theme: "filled_blue", size: "large", width: 320, text: "signin_with" }
+          );
+        }
       } else {
         setTimeout(initGoogleSignIn, 500);
       }
@@ -280,9 +1468,13 @@
     }
 
     function logout() {
+      manualDisconnectThisSession = true;
       authToken = null;
       currentUser = null;
       if (refreshDevicesTimer) clearInterval(refreshDevicesTimer);
+      if (window.MirrorDroidApp && typeof window.MirrorDroidApp.clearGoogleToken === 'function') {
+        window.MirrorDroidApp.clearGoogleToken();
+      }
       document.getElementById('auth-unlogged').style.display = 'block';
       document.getElementById('auth-logged').style.display = 'none';
       initGoogleSignIn();
@@ -323,11 +1515,26 @@
             </span>
             <span class="device-id">ID: ${escapeHtml(dev.deviceId)}</span>
           </div>
-          <button class="btn btn-primary btn-sm" onclick="requestPairing('${escapeHtml(dev.deviceId)}', '${escapeHtml(dev.deviceName || dev.deviceId)}')">
+          <button class="btn btn-primary btn-sm btn-pair-device" data-device-id="${escapeHtml(dev.deviceId)}" data-device-name="${escapeHtml(dev.deviceName || dev.deviceId)}">
             Hubungkan
           </button>
         </div>
       `).join('');
+
+      container.querySelectorAll('.btn-pair-device').forEach(btn => {
+        btn.addEventListener('click', () => {
+          requestPairing(btn.dataset.deviceId, btn.dataset.deviceName);
+        });
+      });
+
+      const shouldAutoGoogleApk = isInNativeApk() && currentUser && !currentUser.isDev && !manualDisconnectThisSession;
+      if ((isAutoConnect || shouldAutoGoogleApk) && !hasTriggeredAutoPair && devices.length > 0) {
+        const target = devices.find(d => !preferredDeviceId || d.deviceId === preferredDeviceId) || (devices.length === 1 ? devices[0] : null);
+        if (target) {
+          hasTriggeredAutoPair = true;
+          requestPairing(target.deviceId, target.deviceName || target.deviceId);
+        }
+      }
     }
 
     function escapeHtml(str) {
@@ -339,11 +1546,12 @@
       isPairingCancelled = false;
       document.getElementById('modal-waiting').style.display = 'flex';
       document.getElementById('modal-waiting-text').innerHTML = `
-        Meminta izin ke <b>${escapeHtml(deviceName)}</b>...<br><br>
-        Silakan konfirmasi di layar laptop Anda (Lihat Saja / Izinkan Kontrol).
+        Meminta koneksi ke <b>${escapeHtml(deviceName)}</b>...<br><br>
+        Otomatis terhubung tanpa konfirmasi lagi jika login Akun Google yang sama atau perangkat sudah dipercaya.
       `;
 
       try {
+        const mob = getMobileIdentity();
         const res = await fetch('/v1/pair-requests', {
           method: 'POST',
           headers: {
@@ -352,7 +1560,8 @@
           },
           body: JSON.stringify({
             targetDeviceId: targetDeviceId,
-            mobileName: "Web Browser HP",
+            mobileDeviceId: mob.mobileDeviceId,
+            mobileName: mob.mobileName,
             token: authToken
           })
         });
@@ -414,13 +1623,41 @@
 
     // 4. WebRTC Connection Setup
     async function startWebRTCSession(sessionId) {
+      manualDisconnectThisSession = false;
+      if (pingInterval) { clearInterval(pingInterval); pingInterval = null; }
+      if (dataChannel) { try { dataChannel.close(); } catch (_) {} dataChannel = null; }
+      if (pc) { try { pc.close(); } catch (_) {} pc = null; }
+      if (ws) {
+        try {
+          ws.onclose = null;
+          ws.close();
+        } catch (_) {}
+        ws = null;
+      }
+
       document.getElementById('setup-panel').style.display = 'none';
       document.getElementById('viewport-container').style.display = 'flex';
+      const hud = document.getElementById('hud-status');
+      const controls = document.getElementById('hud-controls');
+      if (hud) hud.style.display = 'none';
+      if (controls) controls.style.display = 'none';
       document.getElementById('hud-text').innerText = 'LIVE | Menghubungkan...';
+
+      // Auto-switch to landscape mode for OSLink-style desktop view
+      try {
+        if (window.MirrorDroidApp && typeof window.MirrorDroidApp.setLandscape === 'function') {
+          window.MirrorDroidApp.setLandscape(true);
+          isLandscapeLocked = true;
+        }
+      } catch (e) {
+        console.debug("Auto-landscape switch:", e);
+      }
 
       let iceServers = [
         { urls: "stun:stun.l.google.com:19302" },
-        { urls: "stun:stun1.l.google.com:19302" }
+        { urls: "stun:stun1.l.google.com:19302" },
+        { urls: "stun:stun2.l.google.com:19302" },
+        { urls: "stun:stun.cloudflare.com:3478" }
       ];
 
       // Fetch Ephemeral TURN credentials
@@ -435,7 +1672,13 @@
         });
         const credData = await credRes.json();
         if (credData.iceServers && credData.iceServers.length > 0) {
-          iceServers = credData.iceServers;
+          const serverUrls = new Set();
+          credData.iceServers.forEach(s => (Array.isArray(s.urls) ? s.urls : [s.urls]).forEach(u => serverUrls.add(u)));
+          const extraDefaults = iceServers.filter(s => {
+            const urls = Array.isArray(s.urls) ? s.urls : [s.urls];
+            return !urls.some(u => serverUrls.has(u));
+          });
+          iceServers = [...credData.iceServers, ...extraDefaults];
         }
       } catch (e) {
         console.warn("Could not fetch TURN credentials:", e);
@@ -446,7 +1689,20 @@
       candidateQueue = [];
 
       pc.ontrack = (event) => {
+        try {
+          if (event.receiver) {
+            if ('playoutDelayHint' in event.receiver) event.receiver.playoutDelayHint = 0;
+            if ('jitterBufferTarget' in event.receiver) event.receiver.jitterBufferTarget = 0;
+          }
+        } catch (_) {}
         const videoEl = document.getElementById('remote-video');
+        videoEl.muted = true;
+        videoEl.defaultMuted = true;
+        videoEl.playsInline = true;
+        videoEl.setAttribute('playsinline', '');
+        videoEl.setAttribute('webkit-playsinline', '');
+        videoEl.setAttribute('autoplay', '');
+
         if (event.streams && event.streams[0]) {
           videoEl.srcObject = event.streams[0];
         } else if (event.track) {
@@ -454,7 +1710,48 @@
           stream.addTrack(event.track);
           videoEl.srcObject = stream;
         }
-        videoEl.play().catch(e => console.warn("Video play error:", e));
+
+        const ensurePlaying = () => {
+          if (videoEl.paused) {
+            videoEl.play().catch(e => console.debug("Autoplay wait:", e));
+          }
+        };
+
+        videoEl.onloadedmetadata = () => {
+          if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
+            videoNaturalWidth = videoEl.videoWidth;
+            videoNaturalHeight = videoEl.videoHeight;
+            updateVideoStageLayout();
+          }
+          ensurePlaying();
+        };
+        videoEl.onloadeddata = () => {
+          ensurePlaying();
+          videoEl.style.opacity = '1';
+        };
+        videoEl.oncanplay = ensurePlaying;
+        videoEl.onplaying = () => {
+          videoEl.style.opacity = '1';
+          videoEl.style.display = 'block';
+          const fallbackImg = document.getElementById('fallback-img');
+          if (fallbackImg) fallbackImg.style.display = 'none';
+          const stageLoader = document.getElementById('stage-loader');
+          if (stageLoader) stageLoader.style.display = 'none';
+          updateVideoStageLayout();
+          const modeLabel = activeSessionPermission === 'control' ? 'KONTROL AKTIF' : 'LIHAT SAJA';
+          const hud = document.getElementById('hud-text');
+          if (hud) hud.innerText = `● LIVE (P2P Wi-Fi) | Mode: ${modeLabel}`;
+        };
+        videoEl.onresize = () => {
+          if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
+            videoNaturalWidth = videoEl.videoWidth;
+            videoNaturalHeight = videoEl.videoHeight;
+            updateVideoStageLayout();
+          }
+        };
+
+        ensurePlaying();
+        updateVideoStageLayout();
         const modeLabel = activeSessionPermission === 'control' ? 'KONTROL AKTIF' : 'LIHAT SAJA';
         document.getElementById('hud-text').innerText = `LIVE | Mode: ${modeLabel}`;
       };
@@ -468,6 +1765,27 @@
               const rtt = Math.round(performance.now() - lastPingTime);
               const modeLabel = activeSessionPermission === 'control' ? 'KONTROL AKTIF' : 'LIHAT SAJA';
               document.getElementById('hud-text').innerText = `LIVE | ${rtt}ms | ${modeLabel}`;
+              const pingBadge = document.getElementById('osl-wifi-ping');
+              if (pingBadge) pingBadge.innerText = `${rtt}ms`;
+            } else if (msg.type === 'status') {
+              if (msg.permission) activeSessionPermission = msg.permission;
+              if (msg.resolution && msg.resolution.width > 0 && msg.resolution.height > 0) {
+                videoNaturalWidth = msg.resolution.width;
+                videoNaturalHeight = msg.resolution.height;
+                updateVideoStageLayout();
+              }
+            } else if (msg.type === 'screen_info') {
+              const sw = msg.width || msg.w;
+              const sh = msg.height || msg.h;
+              if (sw > 0 && sh > 0) {
+                videoNaturalWidth = sw;
+                videoNaturalHeight = sh;
+                updateVideoStageLayout();
+              }
+            } else if (msg.type === 'cursor_pos') {
+              if (!isUserDraggingTrackpad && (performance.now() - lastLocalInputTime > 350)) {
+                updateVirtualCursorPosition(msg.x, msg.y);
+              }
             }
           } catch (_) {}
         };
@@ -486,6 +1804,19 @@
         }
       };
 
+      pc.oniceconnectionstatechange = () => {
+        const state = pc.iceConnectionState;
+        if (state === 'connected' || state === 'completed') {
+          const fallbackImg = document.getElementById('fallback-img');
+          const videoEl = document.getElementById('remote-video');
+          if (fallbackImg) fallbackImg.style.display = 'none';
+          if (videoEl) videoEl.style.display = 'block';
+          const modeLabel = activeSessionPermission === 'control' ? 'KONTROL AKTIF' : 'LIHAT SAJA';
+          const hud = document.getElementById('hud-text');
+          if (hud) hud.innerText = `● LIVE (P2P Wi-Fi) | Mode: ${modeLabel}`;
+        }
+      };
+
       // Connect WebSocket to /v1/signaling
       const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const wsUrl = `${wsProtocol}//${window.location.host}/v1/signaling`;
@@ -499,6 +1830,8 @@
           token: authToken,
           role: 'receiver'
         }));
+        // Request automatic screen resolution info
+        ws.send(JSON.stringify({ type: 'get_screen_info' }));
       };
 
       ws.onmessage = async (event) => {
@@ -506,6 +1839,64 @@
           const data = JSON.parse(event.data);
           if (data.type === 'auth_success') {
             activeSessionPermission = data.permission || activeSessionPermission;
+            ws.send(JSON.stringify({ type: 'get_screen_info' }));
+          } else if (data.type === 'screen_info') {
+            const sw = data.width || data.w;
+            const sh = data.height || data.h;
+            if (sw > 0 && sh > 0) {
+              videoNaturalWidth = sw;
+              videoNaturalHeight = sh;
+              updateVideoStageLayout();
+            }
+          } else if (data.type === 'cursor_pos') {
+            if (!isUserDraggingTrackpad && (performance.now() - lastLocalInputTime > 350)) {
+              updateVirtualCursorPosition(data.x, data.y);
+            }
+          } else if (data.type === 'ice_state') {
+            if (data.state === 'failed' || data.state === 'disconnected') {
+              const hud = document.getElementById('hud-text');
+              if (hud && document.getElementById('fallback-img')?.style.display !== 'none') {
+                const modeLabel = activeSessionPermission === 'control' ? 'KONTROL AKTIF' : 'LIHAT SAJA';
+                hud.innerText = `● LIVE (Cloud 4G) | Mode: ${modeLabel}`;
+              }
+            }
+          } else if (data.type === 'relay_frame' && data.image) {
+            const fallbackImg = document.getElementById('fallback-img');
+            const videoEl = document.getElementById('remote-video');
+            const stageLoader = document.getElementById('stage-loader');
+            if (stageLoader) stageLoader.style.display = 'none';
+            let ackSent = false;
+            const sendFrameAck = () => {
+              if (ackSent) return;
+              ackSent = true;
+              if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ type: 'frame_ack', id: data.id }));
+              }
+            };
+            if (fallbackImg) {
+              if (fallbackImg.style.display !== 'block') {
+                fallbackImg.style.display = 'block';
+                if (videoEl) {
+                  videoEl.style.display = 'none';
+                  videoEl.style.opacity = '0';
+                  try { videoEl.pause(); } catch(_) {}
+                }
+              }
+              fallbackImg.onload = sendFrameAck;
+              fallbackImg.onerror = sendFrameAck;
+              fallbackImg.src = 'data:image/jpeg;base64,' + data.image;
+              setTimeout(sendFrameAck, 180);
+              if (data.w && data.h && (videoNaturalWidth !== data.w || videoNaturalHeight !== data.h)) {
+                videoNaturalWidth = data.w;
+                videoNaturalHeight = data.h;
+                updateVideoStageLayout();
+              }
+              const modeLabel = activeSessionPermission === 'control' ? 'KONTROL AKTIF' : 'LIHAT SAJA';
+              const hud = document.getElementById('hud-text');
+              if (hud) hud.innerText = `● LIVE (Cloud 4G) | Mode: ${modeLabel}`;
+            } else {
+              sendFrameAck();
+            }
           } else if (data.type === 'offer') {
             await pc.setRemoteDescription(new RTCSessionDescription({ type: data.type, sdp: data.sdp }));
             isRemoteDescriptionSet = true;
@@ -525,7 +1916,10 @@
             } else {
               candidateQueue.push(data.candidate);
             }
-          } else if (data.type === 'peer_disconnected' || data.type === 'session_terminated') {
+          } else if (data.type === 'peer_disconnected') {
+            const hudText = document.getElementById('hud-text');
+            if (hudText) hudText.innerText = '⏳ Menyambung ulang pengirim layar...';
+          } else if (data.type === 'session_terminated') {
             alert("Sesi transmisi telah dihentikan oleh pemilik laptop.");
             disconnect();
           }
@@ -535,65 +1929,1904 @@
       };
 
       ws.onclose = () => {
-        document.getElementById('hud-text').innerText = '○ TERPUTUS DARI SERVER';
+        if (pingInterval) { clearInterval(pingInterval); pingInterval = null; }
+        if (dataChannel) { try { dataChannel.close(); } catch (_) {} dataChannel = null; }
+        if (pc) { try { pc.close(); } catch (_) {} pc = null; }
+        ws = null;
+        const hudText = document.getElementById('hud-text');
+        if (hudText) hudText.innerText = '○ TERPUTUS DARI SERVER';
+        if (!manualDisconnectThisSession && sessionId) {
+          setTimeout(() => {
+            if (!manualDisconnectThisSession && document.getElementById('viewport-container').style.display !== 'none') {
+              startWebRTCSession(sessionId);
+            }
+          }, 2500);
+        }
       };
 
-      // Latency measurement
+      // Latency measurement & cellular WebSocket keepalive (prevents Cloudflare/4G NAT idle drops)
+      let wsKeepaliveTick = 0;
       pingInterval = setInterval(() => {
+        wsKeepaliveTick++;
         if (dataChannel && dataChannel.readyState === 'open') {
           lastPingTime = performance.now();
           dataChannel.send(JSON.stringify({ type: 'ping' }));
+        }
+        if (ws && ws.readyState === WebSocket.OPEN && (wsKeepaliveTick % 10 === 0)) {
+          ws.send(JSON.stringify({ type: 'ping' }));
         }
       }, 1000);
 
       setupTouch();
     }
 
-    function setupTouch() {
-      const surface = document.getElementById('touch-overlay');
-      const sendTouch = (type, touch) => {
-        if (activeSessionPermission !== 'control') return;
-        if (!dataChannel || dataChannel.readyState !== 'open') return;
+    function sendInputPayload(payload) {
+      if (activeSessionPermission !== 'control') return false;
+      if (dataChannel && dataChannel.readyState === 'open') {
+        dataChannel.send(JSON.stringify(payload));
+        return true;
+      }
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'control', command: payload }));
+        return true;
+      }
+      return false;
+    }
 
-        const rect = surface.getBoundingClientRect();
-        const normX = Math.max(0, Math.min(1, (touch.clientX - rect.left) / rect.width));
-        const normY = Math.max(0, Math.min(1, (touch.clientY - rect.top) / rect.height));
+    function sendTextToPc(text) {
+      if (!text) return;
+      sendInputPayload({ type: 'text', text: String(text) });
+    }
 
-        dataChannel.send(JSON.stringify({
-          type: type,
-          x: normX,
-          y: normY
-        }));
+    function sendSpecialKey(keyName) {
+      if (!keyName) return;
+      sendInputPayload({ type: 'special_key', key: String(keyName) });
+    }
+
+    function sendHotkey(keys) {
+      if (!Array.isArray(keys) || !keys.length) return;
+      sendInputPayload({ type: 'hotkey', keys: keys });
+    }
+
+    let isVirtualKeyboardOpen = false;
+    const VK_SENTINEL = '\u200B';
+
+    function resetVkBuffer(inputEl) {
+      if (!inputEl) return;
+      inputEl.value = VK_SENTINEL;
+      try {
+        inputEl.setSelectionRange(1, 1);
+      } catch (e) {}
+    }
+
+    let isSidebarOpen = true;
+    let pointerInteractionMode = 'touch'; // 'touch' (direct touch tap/drag) | 'trackpad' (move mouse cursor like OSLink)
+    let showMouseIndicator = true;
+    let remoteCursorNormX = 0.5;
+    let remoteCursorNormY = 0.5;
+    let isUserDraggingTrackpad = false;
+    let lastLocalInputTime = 0;
+    let cursorRippleTimer = null;
+
+    let currentZoom = 1.0;
+    let panOffsetX = 0;
+    let panOffsetY = 0;
+    let isMinimapActive = false;
+    let isSingleTapOpenEnabled = true;
+
+    function applyZoomAndPan() {
+      const container = document.getElementById('viewport-container');
+      const stage = document.getElementById('video-stage');
+      const hudValue = document.getElementById('zoom-hud-val');
+      const hudResetBtn = document.getElementById('zoom-hud-reset');
+      if (!stage) return;
+
+      const stageW = stage.clientWidth || window.innerWidth;
+      const stageH = stage.clientHeight || window.innerHeight;
+
+      let maxPanX = 0;
+      let maxPanY = 0;
+      if (currentZoom > 1.0) {
+        maxPanX = Math.max(0, ((currentZoom - 1) * stageW) / 2 + 80);
+        maxPanY = Math.max(0, ((currentZoom - 1) * stageH) / 2 + 80);
+      } else {
+        maxPanX = Math.max(0, (stageW * (1 - currentZoom)) / 2 + 75);
+        maxPanY = Math.max(0, (stageH * (1 - currentZoom)) / 2 + 55);
+      }
+
+      panOffsetX = Math.max(-maxPanX, Math.min(maxPanX, panOffsetX));
+      panOffsetY = Math.max(-maxPanY, Math.min(maxPanY, panOffsetY));
+
+      if (Math.abs(currentZoom - 1.0) < 0.02 && Math.abs(panOffsetX) < 1 && Math.abs(panOffsetY) < 1) {
+        currentZoom = 1.0;
+        panOffsetX = 0;
+        panOffsetY = 0;
+        stage.style.transform = '';
+        stage.style.border = '';
+        stage.style.borderRadius = '';
+        stage.style.boxShadow = '';
+        if (container) container.style.background = '#000000';
+      } else {
+        stage.style.transform = `translate(${panOffsetX}px, ${panOffsetY}px) scale(${currentZoom})`;
+        stage.style.transformOrigin = 'center center';
+        if (currentZoom < 0.98) {
+          stage.style.border = '2px solid rgba(255, 255, 255, 0.45)';
+          stage.style.borderRadius = '8px';
+          stage.style.boxShadow = '0 16px 45px rgba(0, 0, 0, 0.75), 0 0 20px rgba(56, 189, 248, 0.25)';
+          stage.style.overflow = 'hidden';
+          if (container) container.style.background = 'radial-gradient(circle at center, #7b9cb8 0%, #466785 100%)';
+        } else {
+          stage.style.border = '';
+          stage.style.borderRadius = '';
+          stage.style.boxShadow = '';
+          if (container) container.style.background = '#000000';
+        }
+      }
+
+      if (hudValue) {
+        hudValue.innerText = `${Math.round(currentZoom * 100)}%`;
+      }
+      if (hudResetBtn) {
+        hudResetBtn.style.display = (Math.abs(currentZoom - 1.0) > 0.02 || panOffsetX !== 0 || panOffsetY !== 0) ? 'flex' : 'none';
+      }
+      updateVirtualCursorPosition(remoteCursorNormX, remoteCursorNormY);
+      updateMinimap();
+    }
+
+    function setZoomLevel(newZoom) {
+      currentZoom = Math.max(0.45, Math.min(3.5, Number(newZoom) || 1.0));
+      if (Math.abs(currentZoom - 1.0) < 0.02) {
+        panOffsetX = 0;
+        panOffsetY = 0;
+      }
+      applyZoomAndPan();
+    }
+
+    function zoomInStep() {
+      setZoomLevel(Math.min(3.5, currentZoom + 0.25));
+    }
+
+    function zoomOutStep() {
+      setZoomLevel(Math.max(0.45, currentZoom - 0.25));
+    }
+
+    function resetZoom() {
+      currentZoom = 1.0;
+      panOffsetX = 0;
+      panOffsetY = 0;
+      applyZoomAndPan();
+    }
+
+    function jumpToCorner(corner, e) {
+      if (e) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      const stage = document.getElementById('video-stage');
+      if (!stage) return;
+      const stageW = stage.clientWidth || window.innerWidth;
+      const stageH = stage.clientHeight || window.innerHeight;
+
+      if (currentZoom < 1.35) {
+        currentZoom = 1.6;
+      }
+
+      const maxPanX = Math.max(0, ((currentZoom - 1) * stageW) / 2 + 50);
+      const maxPanY = Math.max(0, ((currentZoom - 1) * stageH) / 2 + 50);
+
+      if (corner === 'tl') {
+        panOffsetX = maxPanX;
+        panOffsetY = maxPanY;
+      } else if (corner === 'tr') {
+        panOffsetX = -maxPanX;
+        panOffsetY = maxPanY;
+      } else if (corner === 'bl') {
+        panOffsetX = maxPanX;
+        panOffsetY = -maxPanY;
+      } else if (corner === 'br') {
+        panOffsetX = -maxPanX;
+        panOffsetY = -maxPanY;
+      }
+      applyZoomAndPan();
+      if (navigator.vibrate) {
+        try { navigator.vibrate(20); } catch (_) {}
+      }
+    }
+
+    function updateMinimap() {
+      const minimap = document.getElementById('oslink-minimap');
+      const frame = document.getElementById('minimap-viewport-frame');
+      const stage = document.getElementById('video-stage');
+      if (!minimap || minimap.style.display === 'none' || !frame || !stage) return;
+
+      const stageW = stage.clientWidth || window.innerWidth;
+      const stageH = stage.clientHeight || window.innerHeight;
+
+      const vpWNorm = Math.min(1.0, 1.0 / currentZoom);
+      const vpHNorm = Math.min(1.0, 1.0 / currentZoom);
+
+      const centerXNorm = 0.5 - (panOffsetX / (stageW * currentZoom));
+      const centerYNorm = 0.5 - (panOffsetY / (stageH * currentZoom));
+
+      let leftNorm = centerXNorm - (vpWNorm / 2);
+      let topNorm = centerYNorm - (vpHNorm / 2);
+
+      leftNorm = Math.max(0.0, Math.min(1.0 - vpWNorm, leftNorm));
+      topNorm = Math.max(0.0, Math.min(1.0 - vpHNorm, topNorm));
+
+      frame.style.left = `${(leftNorm * 100).toFixed(1)}%`;
+      frame.style.top = `${(topNorm * 100).toFixed(1)}%`;
+      frame.style.width = `${(vpWNorm * 100).toFixed(1)}%`;
+      frame.style.height = `${(vpHNorm * 100).toFixed(1)}%`;
+    }
+
+    function goToDesktop() {
+      closeAllDrawers();
+      sendPowerAction('show_desktop');
+      showToast('Beralih ke Desktop (Win+D)');
+      if (navigator.vibrate) {
+        try { navigator.vibrate(25); } catch (_) {}
+      }
+    }
+
+    function showToast(msg) {
+      let toast = document.getElementById('oslink-toast');
+      if (!toast) {
+        toast = document.createElement('div');
+        toast.id = 'oslink-toast';
+        document.body.appendChild(toast);
+      }
+      toast.innerText = msg;
+      toast.classList.add('show');
+      clearTimeout(toast._timer);
+      toast._timer = setTimeout(() => {
+        toast.classList.remove('show');
+      }, 1800);
+    }
+
+    function setupMinimapEvents() {
+      const minimap = document.getElementById('oslink-minimap');
+      const body = document.getElementById('minimap-body');
+      const dragBar = document.getElementById('minimap-drag-bar') || (minimap ? minimap.querySelector('.minimap-header') : null);
+      if (!minimap || !body || body.dataset.bound === '1') return;
+      body.dataset.bound = '1';
+
+      // 1. One-Finger Continuous Touch & Glide inside Minimap Body
+      let isPanningMinimap = false;
+
+      const panFromMinimap = (clientX, clientY) => {
+        const rect = body.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        const normX = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+        const normY = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+
+        const stage = document.getElementById('video-stage');
+        const stageW = stage ? (stage.clientWidth || window.innerWidth) : window.innerWidth;
+        const stageH = stage ? (stage.clientHeight || window.innerHeight) : window.innerHeight;
+
+        if (currentZoom < 1.25) {
+          currentZoom = 1.6;
+        }
+
+        panOffsetX = (0.5 - normX) * (stageW * currentZoom);
+        panOffsetY = (0.5 - normY) * (stageH * currentZoom);
+        applyZoomAndPan();
       };
 
+      body.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('.minimap-corner-pin')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        isPanningMinimap = true;
+        panFromMinimap(e.clientX, e.clientY);
+        try { body.setPointerCapture(e.pointerId); } catch (_) {}
+      });
+
+      body.addEventListener('pointermove', (e) => {
+        if (!isPanningMinimap) return;
+        e.preventDefault();
+        panFromMinimap(e.clientX, e.clientY);
+      });
+
+      const stopMinimapPan = (e) => {
+        if (!isPanningMinimap) return;
+        isPanningMinimap = false;
+        if (e && typeof e.pointerId === 'number') {
+          try { body.releasePointerCapture(e.pointerId); } catch (_) {}
+        }
+      };
+      body.addEventListener('pointerup', stopMinimapPan);
+      body.addEventListener('pointercancel', stopMinimapPan);
+
+      // 2. One-Finger Drag to Move Minimap Widget Anywhere on Screen
+      if (dragBar) {
+        let isDraggingWidget = false;
+        let startX = 0, startY = 0;
+        let origLeft = 0, origTop = 0;
+
+        dragBar.addEventListener('pointerdown', (e) => {
+          if (e.target.closest('button')) return;
+          e.preventDefault();
+          e.stopPropagation();
+          isDraggingWidget = true;
+          startX = e.clientX;
+          startY = e.clientY;
+          const rect = minimap.getBoundingClientRect();
+          origLeft = rect.left;
+          origTop = rect.top;
+          minimap.style.bottom = 'auto';
+          minimap.style.right = 'auto';
+          minimap.style.left = `${origLeft}px`;
+          minimap.style.top = `${origTop}px`;
+          try { dragBar.setPointerCapture(e.pointerId); } catch (_) {}
+        });
+
+        dragBar.addEventListener('pointermove', (e) => {
+          if (!isDraggingWidget) return;
+          e.preventDefault();
+          const dx = e.clientX - startX;
+          const dy = e.clientY - startY;
+          const maxLeft = window.innerWidth - minimap.offsetWidth - 8;
+          const maxTop = window.innerHeight - minimap.offsetHeight - 8;
+          minimap.style.left = `${Math.max(8, Math.min(maxLeft, origLeft + dx))}px`;
+          minimap.style.top = `${Math.max(8, Math.min(maxTop, origTop + dy))}px`;
+        });
+
+        const stopDrag = (e) => {
+          if (!isDraggingWidget) return;
+          isDraggingWidget = false;
+          if (e && typeof e.pointerId === 'number') {
+            try { dragBar.releasePointerCapture(e.pointerId); } catch (_) {}
+          }
+        };
+        dragBar.addEventListener('pointerup', stopDrag);
+        dragBar.addEventListener('pointercancel', stopDrag);
+      }
+    }
+
+    function toggleMinimap(forceState) {
+      const minimap = document.getElementById('oslink-minimap');
+      const drawerLbl = document.getElementById('drawer-lbl-minimap');
+      if (!minimap) return;
+      isMinimapActive = typeof forceState === 'boolean' ? forceState : !isMinimapActive;
+      minimap.style.display = isMinimapActive ? 'flex' : 'none';
+      if (drawerLbl) drawerLbl.innerText = isMinimapActive ? 'Layar Tambahan: ON' : 'Layar Tambahan: OFF';
+      localStorage.setItem('mirrordroid_minimap_active', isMinimapActive ? '1' : '0');
+      if (isMinimapActive) {
+        setupMinimapEvents();
+        updateMinimap();
+      }
+    }
+
+    function toggleSingleTapOpen(forceState) {
+      const drawerLbl = document.getElementById('drawer-lbl-singletap');
+      isSingleTapOpenEnabled = typeof forceState === 'boolean' ? forceState : !isSingleTapOpenEnabled;
+      if (drawerLbl) drawerLbl.innerText = isSingleTapOpenEnabled ? 'Ketuk 1x Buka Ikon: ON' : 'Ketuk 1x Buka Ikon: OFF';
+      localStorage.setItem('mirrordroid_singletap_open', isSingleTapOpenEnabled ? '1' : '0');
+    }
+
+    function updateVirtualCursorPosition(normX, normY) {
+      remoteCursorNormX = Math.max(0, Math.min(1, Number(normX) || 0));
+      remoteCursorNormY = Math.max(0, Math.min(1, Number(normY) || 0));
+
+      const stage = document.getElementById('video-stage');
+      const cursor = document.getElementById('virtual-cursor');
+      if (!stage || !cursor) return;
+
+      const stageW = stage.clientWidth || 0;
+      const stageH = stage.clientHeight || 0;
+      if (!stageW || !stageH) return;
+
+      const px = Math.round(remoteCursorNormX * stageW);
+      const py = Math.round(remoteCursorNormY * stageH);
+
+      const invScale = currentZoom > 1.01 ? (1 / currentZoom) : 1;
+      cursor.style.transform = `translate3d(${px}px, ${py}px, 0) scale(${invScale})`;
+      cursor.style.transformOrigin = '4px 2px';
+
+      if (showMouseIndicator || pointerInteractionMode === 'trackpad') {
+        cursor.style.display = 'block';
+      } else {
+        cursor.style.display = 'none';
+      }
+    }
+
+    function triggerCursorRipple(mode) {
+      const ripple = document.getElementById('cursor-ripple');
+      if (!ripple) return;
+      if (cursorRippleTimer) clearTimeout(cursorRippleTimer);
+      ripple.className = 'cursor-ripple active';
+      if (mode === 'right-click' || mode === 'right') ripple.classList.add('right-click');
+      else if (mode === 'double_click' || mode === 'double') ripple.classList.add('double-click');
+
+      cursorRippleTimer = setTimeout(() => {
+        ripple.className = 'cursor-ripple';
+        cursorRippleTimer = null;
+      }, 240);
+    }
+
+    function toggleMouseIndicator() {
+      showMouseIndicator = !showMouseIndicator;
+      const btn = document.getElementById('btn-toggle-cursor');
+      const lbl = document.getElementById('lbl-toggle-cursor');
+      if (btn) btn.classList.toggle('active', showMouseIndicator);
+      if (lbl) lbl.innerText = showMouseIndicator ? 'Kursor: ON' : 'Kursor: OFF';
+      const cursor = document.getElementById('virtual-cursor');
+      if (cursor) {
+        cursor.style.display = (showMouseIndicator || pointerInteractionMode === 'trackpad') ? 'block' : 'none';
+      }
+      toggleSidebarMenu(false);
+    }
+
+    function sendTrackpadBarAction(button, action) {
+      if (activeSessionPermission !== 'control') return;
+      lastLocalInputTime = performance.now();
+
+      if (action === 'click') {
+        triggerCursorRipple(button === 'right' ? 'right-click' : (button === 'middle' ? 'middle' : 'click'));
+        sendInputPayload({
+          type: button === 'right' ? 'right_click' : (button === 'middle' ? 'middle_click' : 'click'),
+          x: remoteCursorNormX,
+          y: remoteCursorNormY
+        });
+      } else if (action === 'double_click') {
+        triggerCursorRipple('double_click');
+        sendInputPayload({
+          type: 'double_click',
+          x: remoteCursorNormX,
+          y: remoteCursorNormY
+        });
+      } else if (action === 'down') {
+        triggerCursorRipple('down');
+        sendInputPayload({
+          type: 'mouse_button',
+          button: button,
+          action: 'down',
+          x: remoteCursorNormX,
+          y: remoteCursorNormY
+        });
+      } else if (action === 'up') {
+        sendInputPayload({
+          type: 'mouse_button',
+          button: button,
+          action: 'up',
+          x: remoteCursorNormX,
+          y: remoteCursorNormY
+        });
+      }
+
+      if (navigator.vibrate) {
+        try { navigator.vibrate(15); } catch (_) {}
+      }
+    }
+
+    function sendScrollAction(dy) {
+      if (activeSessionPermission !== 'control') return;
+      lastLocalInputTime = performance.now();
+      sendInputPayload({
+        type: 'scroll',
+        dy: dy,
+        x: remoteCursorNormX,
+        y: remoteCursorNormY
+      });
+      if (navigator.vibrate) {
+        try { navigator.vibrate(10); } catch (_) {}
+      }
+    }
+
+    function setupScrollButtons() {
+      const bindScrollBtn = (id, direction) => {
+        const btn = document.getElementById(id);
+        if (!btn || btn.dataset.bound === '1') return;
+        btn.dataset.bound = '1';
+
+        let repeatTimer = null;
+        let repeatInterval = null;
+
+        const startScroll = (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          btn.classList.add('pressed');
+          sendScrollAction(direction);
+
+          stopScroll();
+          repeatTimer = setTimeout(() => {
+            repeatInterval = setInterval(() => {
+              sendScrollAction(direction);
+            }, 80);
+          }, 220);
+        };
+
+        const stopScroll = (e) => {
+          if (e) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+          btn.classList.remove('pressed');
+          if (repeatTimer) {
+            clearTimeout(repeatTimer);
+            repeatTimer = null;
+          }
+          if (repeatInterval) {
+            clearInterval(repeatInterval);
+            repeatInterval = null;
+          }
+        };
+
+        btn.addEventListener('pointerdown', startScroll);
+        btn.addEventListener('pointerup', stopScroll);
+        btn.addEventListener('pointercancel', stopScroll);
+        btn.addEventListener('pointerleave', stopScroll);
+      };
+
+      bindScrollBtn('tp-scroll-up', 1);
+      bindScrollBtn('tp-scroll-down', -1);
+    }
+
+    let isMouseWidgetOpen = true; // Default open as shown in Image 2
+    let isRightScrollStripOpen = true;
+    let isBlackCurtainActive = false;
+    let activeDrawer = null;
+
+    function toggleSidebarMenu(forceState) {
+      const sidebar = document.getElementById('oslink-sidebar');
+      const fab = document.getElementById('oslink-fab');
+      if (!sidebar) return;
+      isSidebarOpen = typeof forceState === 'boolean' ? forceState : !isSidebarOpen;
+      sidebar.style.display = isSidebarOpen ? 'flex' : 'none';
+      if (fab) fab.style.display = isSidebarOpen ? 'none' : 'flex';
+      if (!isSidebarOpen) {
+        closeAllDrawers();
+      }
+    }
+
+    function toggleSubmenu(menuName) {
+      const drawers = ['tool', 'desktop', 'window'];
+      if (activeDrawer === menuName) {
+        closeAllDrawers();
+        return;
+      }
+      closeAllDrawers();
+      const target = document.getElementById(`drawer-${menuName}`);
+      const btn = document.getElementById(`btn-tab-${menuName}`);
+      if (target) {
+        target.style.display = 'flex';
+        activeDrawer = menuName;
+      }
+      if (btn) btn.classList.add('active');
+    }
+
+    function closeAllDrawers() {
+      ['tool', 'desktop', 'window'].forEach(name => {
+        const d = document.getElementById(`drawer-${name}`);
+        const b = document.getElementById(`btn-tab-${name}`);
+        if (d) d.style.display = 'none';
+        if (b) b.classList.remove('active');
+      });
+      activeDrawer = null;
+    }
+
+    function toggleMouseWidget(forceState) {
+      const widget = document.getElementById('oslink-mouse-widget');
+      const orb = document.getElementById('oslink-mouse-orb');
+      const lbl = document.getElementById('drawer-lbl-mousewidget');
+      if (!widget) return;
+      isMouseWidgetOpen = typeof forceState === 'boolean' ? forceState : !isMouseWidgetOpen;
+      widget.style.display = isMouseWidgetOpen ? 'block' : 'none';
+      if (orb) orb.style.display = isMouseWidgetOpen ? 'none' : 'flex';
+      if (lbl) lbl.innerText = isMouseWidgetOpen ? 'Mouse Widget: ON' : 'Mouse Widget: OFF';
+      closeAllDrawers();
+    }
+
+    function toggleRightScrollStrip(forceState) {
+      const strip = document.getElementById('oslink-right-scrollstrip');
+      const lbl = document.getElementById('drawer-lbl-scrollstrip');
+      if (!strip) return;
+      isRightScrollStripOpen = typeof forceState === 'boolean' ? forceState : !isRightScrollStripOpen;
+      strip.style.display = isRightScrollStripOpen ? 'flex' : 'none';
+      if (lbl) lbl.innerText = isRightScrollStripOpen ? 'Scroll Kanan: ON' : 'Scroll Kanan: OFF';
+      closeAllDrawers();
+    }
+
+    function toggleBlackScreenCurtain(forceState) {
+      const curtain = document.getElementById('black-screen-curtain');
+      const lbl = document.getElementById('lbl-black-curtain');
+      if (!curtain) return;
+      isBlackCurtainActive = typeof forceState === 'boolean' ? forceState : !isBlackCurtainActive;
+      curtain.style.display = isBlackCurtainActive ? 'flex' : 'none';
+      if (lbl) lbl.innerText = isBlackCurtainActive ? 'Tirai Layar: ON' : 'Tirai Layar (Privasi)';
+      closeAllDrawers();
+    }
+
+    function sendPowerAction(action) {
+      if (activeSessionPermission !== 'control') return;
+      sendInputPayload({ type: 'system_power', action: action });
+      closeAllDrawers();
+      if (navigator.vibrate) {
+        try { navigator.vibrate(20); } catch (_) {}
+      }
+    }
+
+    function confirmSystemReboot() {
+      if (confirm("Apakah Anda yakin ingin me-restart laptop DESKTOP-06ME0BL sekarang?")) {
+        sendPowerAction('restart');
+      }
+    }
+
+    function confirmSystemShutdown() {
+      if (confirm("PERINGATAN: Mematikan laptop akan memutuskan sesi remote sepenuhnya. Lanjutkan matikan?")) {
+        sendPowerAction('shutdown');
+      }
+    }
+
+    function setupMouseWidgetController() {
+      const widget = document.getElementById('oslink-mouse-widget');
+      const hub = document.getElementById('omw-center-hub');
+      const rollBtn = document.getElementById('omw-petal-roll');
+      const leftBtn = document.getElementById('omw-petal-left');
+      const rightBtn = document.getElementById('omw-petal-right');
+      const middleBtn = document.getElementById('omw-petal-middle');
+      const bg = widget ? widget.querySelector('.omw-cross-bg') : null;
+
+      if (!widget || widget.dataset.bound === '1') return;
+      widget.dataset.bound = '1';
+
+      // 1. Center Hub (4-Way Arrow Joystick Drag)
+      if (hub) {
+        let isHubDragging = false;
+        let hubStartX = 0;
+        let hubStartY = 0;
+        let glideAnimFrame = null;
+        let currentVx = 0;
+        let currentVy = 0;
+
+        const updateCursorGlide = () => {
+          if (!isHubDragging) return;
+          if (currentVx !== 0 || currentVy !== 0) {
+            lastLocalInputTime = performance.now();
+            remoteCursorNormX = Math.max(0, Math.min(1, remoteCursorNormX + currentVx));
+            remoteCursorNormY = Math.max(0, Math.min(1, remoteCursorNormY + currentVy));
+            updateVirtualCursorPosition(remoteCursorNormX, remoteCursorNormY);
+            sendInputPayload({
+              type: 'move',
+              x: remoteCursorNormX,
+              y: remoteCursorNormY
+            });
+          }
+          glideAnimFrame = requestAnimationFrame(updateCursorGlide);
+        };
+
+        hub.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          isHubDragging = true;
+          hubStartX = e.clientX;
+          hubStartY = e.clientY;
+          hub.classList.add('dragging');
+          currentVx = 0;
+          currentVy = 0;
+          if (glideAnimFrame) cancelAnimationFrame(glideAnimFrame);
+          glideAnimFrame = requestAnimationFrame(updateCursorGlide);
+          try { hub.setPointerCapture(e.pointerId); } catch (_) {}
+        });
+
+        hub.addEventListener('pointermove', (e) => {
+          if (!isHubDragging) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const dx = e.clientX - hubStartX;
+          const dy = e.clientY - hubStartY;
+          const dist = Math.hypot(dx, dy);
+          const maxDisplacement = 22;
+          const clampedDist = Math.min(maxDisplacement, dist);
+          const angle = Math.atan2(dy, dx);
+          const visualX = Math.cos(angle) * clampedDist;
+          const visualY = Math.sin(angle) * clampedDist;
+
+          hub.style.transform = `translate(calc(-50% + ${visualX}px), calc(-50% + ${visualY}px))`;
+
+          // Velocity scales with joystick displacement
+          const sensitivity = 0.00038;
+          currentVx = dx * sensitivity;
+          currentVy = dy * sensitivity;
+        });
+
+        const stopHubDrag = (e) => {
+          if (!isHubDragging) return;
+          isHubDragging = false;
+          hub.classList.remove('dragging');
+          hub.style.transform = 'translate(-50%, -50%)';
+          currentVx = 0;
+          currentVy = 0;
+          if (glideAnimFrame) {
+            cancelAnimationFrame(glideAnimFrame);
+            glideAnimFrame = null;
+          }
+          if (e && typeof e.pointerId === 'number') {
+            try { hub.releasePointerCapture(e.pointerId); } catch (_) {}
+          }
+        };
+
+        hub.addEventListener('pointerup', stopHubDrag);
+        hub.addEventListener('pointercancel', stopHubDrag);
+      }
+
+      // 2. Roll Petal (Mouse Wheel Drag & Tap)
+      if (rollBtn) {
+        let isRollDragging = false;
+        let rollStartY = 0;
+        let rollLastY = 0;
+
+        rollBtn.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          isRollDragging = true;
+          rollStartY = e.clientY;
+          rollLastY = e.clientY;
+          rollBtn.classList.add('pressed');
+          try { rollBtn.setPointerCapture(e.pointerId); } catch (_) {}
+        });
+
+        rollBtn.addEventListener('pointermove', (e) => {
+          if (!isRollDragging) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const dy = e.clientY - rollLastY;
+          if (Math.abs(dy) >= 7) {
+            // Dragging up (dy < 0) -> roll forward / zoom in / scroll up (+1)
+            // Dragging down (dy > 0) -> roll backward / zoom out / scroll down (-1)
+            const steps = dy < 0 ? 1 : -1;
+            sendScrollAction(steps);
+            rollLastY = e.clientY;
+          }
+        });
+
+        const stopRollDrag = (e) => {
+          if (!isRollDragging) return;
+          isRollDragging = false;
+          rollBtn.classList.remove('pressed');
+          const totalY = (e ? e.clientY : rollLastY) - rollStartY;
+          if (Math.abs(totalY) < 5) {
+            // Single tap on Roll -> 1 scroll step down
+            sendScrollAction(-1);
+          }
+          if (e && typeof e.pointerId === 'number') {
+            try { rollBtn.releasePointerCapture(e.pointerId); } catch (_) {}
+          }
+        };
+
+        rollBtn.addEventListener('pointerup', stopRollDrag);
+        rollBtn.addEventListener('pointercancel', stopRollDrag);
+      }
+
+      // 3. Left Petal (Left Click / Hold to Drag; fast double tap naturally maps to OS double-click)
+      if (leftBtn) {
+        let leftDownSent = false;
+
+        leftBtn.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          leftBtn.classList.add('pressed');
+          triggerCursorRipple('click');
+          leftDownSent = true;
+          sendTrackpadBarAction('left', 'down');
+          try { leftBtn.setPointerCapture(e.pointerId); } catch (_) {}
+        });
+
+        const stopLeft = (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          leftBtn.classList.remove('pressed');
+          if (leftDownSent) {
+            sendTrackpadBarAction('left', 'up');
+            leftDownSent = false;
+          }
+          if (e && typeof e.pointerId === 'number') {
+            try { leftBtn.releasePointerCapture(e.pointerId); } catch (_) {}
+          }
+        };
+
+        leftBtn.addEventListener('pointerup', stopLeft);
+        leftBtn.addEventListener('pointercancel', stopLeft);
+      }
+
+      // 4. Right Petal (Right Click)
+      if (rightBtn) {
+        rightBtn.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          rightBtn.classList.add('pressed');
+          sendTrackpadBarAction('right', 'click');
+        });
+        const stopRight = (e) => {
+          if (e) { e.preventDefault(); e.stopPropagation(); }
+          rightBtn.classList.remove('pressed');
+        };
+        rightBtn.addEventListener('pointerup', stopRight);
+        rightBtn.addEventListener('pointercancel', stopRight);
+      }
+
+      // 5. Middle Petal (Middle Click)
+      if (middleBtn) {
+        middleBtn.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          middleBtn.classList.add('pressed');
+          sendTrackpadBarAction('middle', 'click');
+        });
+        const stopMiddle = (e) => {
+          if (e) { e.preventDefault(); e.stopPropagation(); }
+          middleBtn.classList.remove('pressed');
+        };
+        middleBtn.addEventListener('pointerup', stopMiddle);
+        middleBtn.addEventListener('pointercancel', stopMiddle);
+      }
+
+      // 6. Reposition Widget by dragging background
+      if (bg) {
+        let isMovingWidget = false;
+        let wStartX = 0, wStartY = 0;
+        let wInitLeft = 0, wInitTop = 0;
+
+        bg.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          isMovingWidget = true;
+          wStartX = e.clientX;
+          wStartY = e.clientY;
+          const rect = widget.getBoundingClientRect();
+          wInitLeft = rect.left;
+          wInitTop = rect.top;
+          try { bg.setPointerCapture(e.pointerId); } catch (_) {}
+        });
+
+        bg.addEventListener('pointermove', (e) => {
+          if (!isMovingWidget) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const nLeft = Math.max(10, Math.min(window.innerWidth - 180, wInitLeft + (e.clientX - wStartX)));
+          const nTop = Math.max(10, Math.min(window.innerHeight - 180, wInitTop + (e.clientY - wStartY)));
+          widget.style.left = `${nLeft}px`;
+          widget.style.top = `${nTop}px`;
+          widget.style.right = 'auto';
+          widget.style.bottom = 'auto';
+        });
+
+        const stopMoveWidget = (e) => {
+          if (!isMovingWidget) return;
+          isMovingWidget = false;
+          if (e && typeof e.pointerId === 'number') {
+            try { bg.releasePointerCapture(e.pointerId); } catch (_) {}
+          }
+        };
+
+        bg.addEventListener('pointerup', stopMoveWidget);
+        bg.addEventListener('pointercancel', stopMoveWidget);
+      }
+    }
+
+    function setupRightScrollStrip() {
+      const strip = document.getElementById('oslink-right-scrollstrip');
+      const track = document.getElementById('rss-track');
+      const thumb = document.getElementById('rss-thumb');
+      const btnUp = document.getElementById('rss-btn-up');
+      const btnDown = document.getElementById('rss-btn-down');
+
+      if (!strip || strip.dataset.bound === '1') return;
+      strip.dataset.bound = '1';
+
+      let isDragging = false;
+      let lastY = 0;
+
+      const handleScrollMove = (clientY) => {
+        const dy = clientY - lastY;
+        if (Math.abs(dy) >= 6) {
+          // Dragging up (dy < 0) -> scroll up / zoom in (+1)
+          // Dragging down (dy > 0) -> scroll down / zoom out (-1)
+          const steps = dy < 0 ? 1 : -1;
+          sendScrollAction(steps);
+          lastY = clientY;
+
+          // Animate thumb
+          if (thumb && track) {
+            const trackRect = track.getBoundingClientRect();
+            const relY = Math.max(16, Math.min(trackRect.height - 16, clientY - trackRect.top));
+            thumb.style.top = `${relY}px`;
+          }
+        }
+      };
+
+      strip.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        isDragging = true;
+        lastY = e.clientY;
+        handleScrollMove(e.clientY);
+        try { strip.setPointerCapture(e.pointerId); } catch (_) {}
+      });
+
+      strip.addEventListener('pointermove', (e) => {
+        if (!isDragging) return;
+        e.preventDefault();
+        e.stopPropagation();
+        handleScrollMove(e.clientY);
+      });
+
+      const stopStrip = (e) => {
+        if (!isDragging) return;
+        isDragging = false;
+        if (thumb) thumb.style.top = '50%';
+        if (e && typeof e.pointerId === 'number') {
+          try { strip.releasePointerCapture(e.pointerId); } catch (_) {}
+        }
+      };
+
+      strip.addEventListener('pointerup', stopStrip);
+      strip.addEventListener('pointercancel', stopStrip);
+
+      // Arrow buttons
+      const bindArrow = (btn, direction) => {
+        if (!btn) return;
+        let timer = null, interval = null;
+        btn.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          btn.classList.add('pressed');
+          sendScrollAction(direction);
+          timer = setTimeout(() => {
+            interval = setInterval(() => sendScrollAction(direction), 90);
+          }, 220);
+        });
+        const stop = (e) => {
+          if (e) { e.preventDefault(); e.stopPropagation(); }
+          btn.classList.remove('pressed');
+          if (timer) { clearTimeout(timer); timer = null; }
+          if (interval) { clearInterval(interval); interval = null; }
+        };
+        btn.addEventListener('pointerup', stop);
+        btn.addEventListener('pointercancel', stop);
+        btn.addEventListener('pointerleave', stop);
+      };
+
+      bindArrow(btnUp, 1);
+      bindArrow(btnDown, -1);
+    }
+
+    function setupDraggableOrbs() {
+      const makeDraggable = (el) => {
+        if (!el || el.dataset.dragBound === '1') return;
+        el.dataset.dragBound = '1';
+        let isDragging = false;
+        let sX = 0, sY = 0;
+        let oL = 0, oT = 0;
+        let moved = false;
+
+        el.addEventListener('pointerdown', (e) => {
+          isDragging = true;
+          moved = false;
+          sX = e.clientX;
+          sY = e.clientY;
+          const r = el.getBoundingClientRect();
+          oL = r.left;
+          oT = r.top;
+          try { el.setPointerCapture(e.pointerId); } catch (_) {}
+        });
+
+        el.addEventListener('pointermove', (e) => {
+          if (!isDragging) return;
+          const dist = Math.hypot(e.clientX - sX, e.clientY - sY);
+          if (dist > 6) {
+            moved = true;
+            e.preventDefault();
+            const nL = Math.max(10, Math.min(window.innerWidth - 50, oL + (e.clientX - sX)));
+            const nT = Math.max(10, Math.min(window.innerHeight - 50, oT + (e.clientY - sY)));
+            el.style.left = `${nL}px`;
+            el.style.top = `${nT}px`;
+            el.style.right = 'auto';
+            el.style.bottom = 'auto';
+            el.style.transform = 'none';
+          }
+        });
+
+        const stop = (e) => {
+          if (!isDragging) return;
+          isDragging = false;
+          if (e && typeof e.pointerId === 'number') {
+            try { el.releasePointerCapture(e.pointerId); } catch (_) {}
+          }
+        };
+
+        el.addEventListener('pointerup', stop);
+        el.addEventListener('pointercancel', stop);
+      };
+
+      makeDraggable(document.getElementById('oslink-fab'));
+      makeDraggable(document.getElementById('oslink-mouse-orb'));
+    }
+
+    function setPointerInteractionMode(mode) {
+      pointerInteractionMode = mode;
+      const btnMouse = document.getElementById('btn-mode-mouse');
+      const btnTp = document.getElementById('btn-mode-trackpad');
+      const tpBar = document.getElementById('trackpad-bar');
+      const cursor = document.getElementById('virtual-cursor');
+      if (btnMouse) btnMouse.classList.toggle('active', mode === 'touch');
+      if (btnTp) btnTp.classList.toggle('active', mode === 'trackpad');
+      if (tpBar) tpBar.style.display = mode === 'trackpad' ? 'flex' : 'none';
+      if (cursor) cursor.style.display = (showMouseIndicator || mode === 'trackpad') ? 'block' : 'none';
+      toggleSidebarMenu(false);
+    }
+
+    function promptQuitSession() {
+      toggleSidebarMenu(false);
+      const modal = document.getElementById('modal-quit');
+      if (modal) modal.style.display = 'flex';
+    }
+
+    function closeQuitModal() {
+      const modal = document.getElementById('modal-quit');
+      if (modal) modal.style.display = 'none';
+    }
+
+    function confirmQuitSession() {
+      closeQuitModal();
+      disconnect();
+    }
+
+    function sendMouseButtonAction(button, action) {
+      if (activeSessionPermission !== 'control') return;
+      sendInputPayload({
+        type: 'mouse_button',
+        button: button,
+        action: action
+      });
+      if (navigator.vibrate) {
+        try { navigator.vibrate(15); } catch (_) {}
+      }
+    }
+
+    function toggleVirtualKeyboard(forceState) {
+      const dock = document.getElementById('vk-dock');
+      const btn = document.getElementById('btn-keyboard');
+      const input = document.getElementById('vk-input');
+      if (!dock || !input) return;
+
+      const nextOpen = typeof forceState === 'boolean' ? forceState : !isVirtualKeyboardOpen;
+      isVirtualKeyboardOpen = nextOpen;
+      dock.style.display = nextOpen ? 'flex' : 'none';
+      if (btn) btn.classList.toggle('active', nextOpen);
+
+      if (nextOpen) {
+        input.disabled = false;
+        input.placeholder = 'Ketik teks ke laptop...';
+        resetVkBuffer(input);
+        input.focus();
+        try { input.click(); } catch (_) {}
+        if (window.MirrorDroidApp && typeof window.MirrorDroidApp.showSoftKeyboard === 'function') {
+          try { window.MirrorDroidApp.showSoftKeyboard(); } catch (_) {}
+        }
+      } else {
+        input.blur();
+      }
+    }
+
+    function setupVirtualKeyboard() {
+      const input = document.getElementById('vk-input');
+      if (!input || input.dataset.vkBound === '1') return;
+      input.dataset.vkBound = '1';
+
+      let isComposing = false;
+      let lastBackspaceTs = 0;
+      const emitBackspaceOnce = () => {
+        const now = Date.now();
+        if (now - lastBackspaceTs < 35) return;
+        lastBackspaceTs = now;
+        sendSpecialKey('backspace');
+      };
+
+      input.addEventListener('compositionstart', () => {
+        isComposing = true;
+      });
+      input.addEventListener('compositionend', (e) => {
+        isComposing = false;
+        const clean = (input.value || '').split(VK_SENTINEL).join('');
+        if (clean) sendTextToPc(clean);
+        resetVkBuffer(input);
+      });
+
+      input.addEventListener('beforeinput', (e) => {
+        if (isComposing) return;
+        if (e.inputType === 'deleteContentBackward') {
+          e.preventDefault();
+          emitBackspaceOnce();
+          resetVkBuffer(input);
+        } else if (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') {
+          e.preventDefault();
+          sendSpecialKey('enter');
+          resetVkBuffer(input);
+        }
+      });
+
+      input.addEventListener('input', () => {
+        if (isComposing) return;
+        const raw = input.value || '';
+        if (!raw.includes(VK_SENTINEL) && raw.length === 0) {
+          emitBackspaceOnce();
+          resetVkBuffer(input);
+          return;
+        }
+        const clean = raw.split(VK_SENTINEL).join('');
+        if (clean.length > 0) {
+          sendTextToPc(clean);
+        }
+        resetVkBuffer(input);
+      });
+
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          sendSpecialKey('enter');
+          resetVkBuffer(input);
+        } else if (e.key === 'Backspace') {
+          e.preventDefault();
+          emitBackspaceOnce();
+          resetVkBuffer(input);
+        } else if (e.key === 'Tab') {
+          e.preventDefault();
+          sendSpecialKey('tab');
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          sendSpecialKey('escape');
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          sendSpecialKey('up');
+        } else if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          sendSpecialKey('down');
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          sendSpecialKey('left');
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          sendSpecialKey('right');
+        }
+      });
+    }
+
+    function setupTouch() {
+      setupVirtualKeyboard();
+      setupMouseWidgetController();
+      setupRightScrollStrip();
+      setupDraggableOrbs();
+      setupMinimapEvents();
+      if (localStorage.getItem('mirrordroid_singletap_open') === '0') {
+        isSingleTapOpenEnabled = false;
+        const drawerLbl = document.getElementById('drawer-lbl-singletap');
+        if (drawerLbl) drawerLbl.innerText = 'Ketuk 1x Buka Ikon: OFF';
+      }
+      if (localStorage.getItem('mirrordroid_minimap_active') === '1') {
+        toggleMinimap(true);
+      }
+      const surface = document.getElementById('touch-overlay');
+      const feedback = document.getElementById('touch-feedback');
+      if (!surface || surface.dataset.touchBound === '1') return;
+      surface.dataset.touchBound = '1';
+
+      let mouseDown = false;
+      const DRAG_THRESHOLD_PX = 24;
+      const LONG_PRESS_RIGHT_CLICK_MS = 550;
+      const DOUBLE_TAP_MAX_DELAY_MS = 480;
+      const DOUBLE_TAP_MAX_DIST_PX = 60;
+
+      let singleTouch = null;
+      let rightClickHoldTimer = null;
+      let twoFingerState = null;
+      let lastTapTime = 0;
+      let lastTapX = 0;
+      let lastTapY = 0;
+      let pendingSingleTapTimer = null;
+      let pendingSingleTapCoords = null;
+
+      const clearPendingSingleTap = () => {
+        if (pendingSingleTapTimer) {
+          clearTimeout(pendingSingleTapTimer);
+          pendingSingleTapTimer = null;
+          pendingSingleTapCoords = null;
+        }
+      };
+
+      const sendPointer = (type, clientX, clientY, extra) => {
+        const stage = document.getElementById('video-stage');
+        const rect = (stage && stage.getBoundingClientRect().width) ? stage.getBoundingClientRect() : surface.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        const normX = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+        const normY = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+        sendInputPayload(Object.assign({ type: type, x: normX, y: normY }, extra || {}));
+      };
+
+      const showFeedback = (clientX, clientY, mode) => {
+        if (!feedback) return;
+        const rect = surface.getBoundingClientRect();
+        feedback.style.left = `${clientX - rect.left}px`;
+        feedback.style.top = `${clientY - rect.top}px`;
+        feedback.classList.add('active');
+        feedback.classList.toggle('dragging', mode === true || mode === 'dragging');
+        feedback.classList.toggle('right-click', mode === 'right-click');
+      };
+
+      const hideFeedback = () => {
+        if (!feedback) return;
+        feedback.classList.remove('active', 'dragging', 'right-click');
+      };
+
+      const cancelSingleTouch = (sendRelease) => {
+        if (rightClickHoldTimer) {
+          clearTimeout(rightClickHoldTimer);
+          rightClickHoldTimer = null;
+        }
+        clearPendingSingleTap();
+        if (singleTouch) {
+          if (sendRelease && singleTouch.downSent) {
+            const releaseX = singleTouch.hasDragged ? singleTouch.lastX : singleTouch.startX;
+            const releaseY = singleTouch.hasDragged ? singleTouch.lastY : singleTouch.startY;
+            sendPointer('up', releaseX, releaseY);
+          }
+          singleTouch = null;
+        }
+        hideFeedback();
+      };
+
+      surface.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+      });
+
       surface.addEventListener('touchstart', (e) => {
-        if (e.touches.length === 1) sendTouch('down', e.touches[0]);
+        e.preventDefault();
+
+        if (e.touches.length >= 2) {
+          isUserDraggingTrackpad = false;
+          lastLocalInputTime = performance.now();
+          if (singleTouch && !singleTouch.downSent) {
+            cancelSingleTouch(false);
+          } else {
+            cancelSingleTouch(true);
+          }
+          const t0 = e.touches[0];
+          const t1 = e.touches[1];
+          const midX = (t0.clientX + t1.clientX) / 2;
+          const midY = (t0.clientY + t1.clientY) / 2;
+          const initDist = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
+          twoFingerState = {
+            startX: midX,
+            startY: midY,
+            lastMidX: midX,
+            lastMidY: midY,
+            lastY: midY,
+            initDist: initDist,
+            initZoom: currentZoom,
+            isPinching: false,
+            moved: false
+          };
+          return;
+        }
+
+        if (pointerInteractionMode === 'trackpad') {
+          if (e.touches.length === 1) {
+            const t = e.touches[0];
+            isUserDraggingTrackpad = true;
+            lastLocalInputTime = performance.now();
+            singleTouch = {
+              id: t.identifier,
+              startX: t.clientX,
+              startY: t.clientY,
+              lastX: t.clientX,
+              lastY: t.clientY,
+              isTap: true
+            };
+            const cursor = document.getElementById('virtual-cursor');
+            if (cursor) cursor.style.display = 'block';
+          }
+          return;
+        }
+
+        if (e.touches.length === 1 && !twoFingerState) {
+          const t = e.touches[0];
+          cancelSingleTouch(true);
+          const stage = document.getElementById('video-stage');
+          if (stage) {
+            const rect = stage.getBoundingClientRect();
+            if (rect.width && rect.height) {
+              remoteCursorNormX = Math.max(0, Math.min(1, (t.clientX - rect.left) / rect.width));
+              remoteCursorNormY = Math.max(0, Math.min(1, (t.clientY - rect.top) / rect.height));
+              updateVirtualCursorPosition(remoteCursorNormX, remoteCursorNormY);
+            }
+          }
+          singleTouch = {
+            id: t.identifier,
+            startX: t.clientX,
+            startY: t.clientY,
+            lastX: t.clientX,
+            lastY: t.clientY,
+            downSent: false,
+            hasDragged: false,
+            isPanning: false,
+            rightClickTriggered: false
+          };
+          showFeedback(t.clientX, t.clientY, false);
+
+          // Hold stationary without moving (>= 420ms) triggers Right Click immediately
+          rightClickHoldTimer = setTimeout(() => {
+            rightClickHoldTimer = null;
+            if (!singleTouch || twoFingerState || singleTouch.hasDragged || singleTouch.downSent) return;
+            singleTouch.rightClickTriggered = true;
+            lastTapTime = 0;
+            sendPointer('right_click', singleTouch.startX, singleTouch.startY);
+            showFeedback(singleTouch.startX, singleTouch.startY, 'right-click');
+            if (navigator.vibrate) {
+              try { navigator.vibrate(25); } catch (_) {}
+            }
+          }, LONG_PRESS_RIGHT_CLICK_MS);
+          return;
+        }
       }, { passive: false });
 
       surface.addEventListener('touchmove', (e) => {
-        if (e.touches.length === 1) sendTouch('move', e.touches[0]);
+        e.preventDefault();
+
+        // 1. Two-finger gestures: Pinch-to-zoom, Pan when zoomed, Scroll when 1x
+        if (twoFingerState && e.touches.length >= 2) {
+          const t0 = e.touches[0];
+          const t1 = e.touches[1];
+          const midX = (t0.clientX + t1.clientX) / 2;
+          const midY = (t0.clientY + t1.clientY) / 2;
+          const curDist = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
+          const distDelta = curDist - twoFingerState.initDist;
+
+          if (!twoFingerState.isPinching && Math.abs(distDelta) > 16) {
+            twoFingerState.isPinching = true;
+            twoFingerState.moved = true;
+          }
+
+          if (twoFingerState.isPinching) {
+            const scaleFactor = curDist / (twoFingerState.initDist || 1);
+            currentZoom = Math.max(0.45, Math.min(3.5, twoFingerState.initZoom * scaleFactor));
+            const dMidX = midX - twoFingerState.lastMidX;
+            const dMidY = midY - twoFingerState.lastMidY;
+            panOffsetX += dMidX;
+            panOffsetY += dMidY;
+            twoFingerState.lastMidX = midX;
+            twoFingerState.lastMidY = midY;
+            applyZoomAndPan();
+          } else if (currentZoom > 1.05 || currentZoom < 0.98) {
+            twoFingerState.moved = true;
+            const dMidX = midX - twoFingerState.lastMidX;
+            const dMidY = midY - twoFingerState.lastMidY;
+            panOffsetX += dMidX;
+            panOffsetY += dMidY;
+            twoFingerState.lastMidX = midX;
+            twoFingerState.lastMidY = midY;
+            applyZoomAndPan();
+          } else {
+            const totalDist = Math.hypot(midX - twoFingerState.startX, midY - twoFingerState.startY);
+            if (totalDist >= 6) {
+              twoFingerState.moved = true;
+            }
+            const dyPx = midY - twoFingerState.lastY;
+            if (Math.abs(dyPx) >= 6) {
+              const steps = Math.max(-10, Math.min(10, Math.round(dyPx / 8)));
+              if (steps !== 0) {
+                lastLocalInputTime = performance.now();
+                if (pointerInteractionMode === 'trackpad') {
+                  sendInputPayload({
+                    type: 'scroll',
+                    dy: steps,
+                    x: remoteCursorNormX,
+                    y: remoteCursorNormY
+                  });
+                } else {
+                  sendPointer('scroll', midX, midY, { dy: steps });
+                }
+                twoFingerState.lastY = midY;
+              }
+            }
+          }
+          return;
+        }
+
+        // 2. Trackpad mode single finger cursor motion
+        if (pointerInteractionMode === 'trackpad') {
+          if (!singleTouch) return;
+          let activeTouch = null;
+          for (let i = 0; i < e.touches.length; i++) {
+            if (e.touches[i].identifier === singleTouch.id) {
+              activeTouch = e.touches[i];
+              break;
+            }
+          }
+          if (!activeTouch) return;
+          const dx = activeTouch.clientX - singleTouch.lastX;
+          const dy = activeTouch.clientY - singleTouch.lastY;
+          if (Math.hypot(activeTouch.clientX - singleTouch.startX, activeTouch.clientY - singleTouch.startY) > 8) {
+            singleTouch.isTap = false;
+          }
+          singleTouch.lastX = activeTouch.clientX;
+          singleTouch.lastY = activeTouch.clientY;
+          lastLocalInputTime = performance.now();
+
+          const stage = document.getElementById('video-stage');
+          const stageRect = stage ? stage.getBoundingClientRect() : { width: window.innerWidth, height: window.innerHeight };
+          const sw = Math.max(1, stageRect.width);
+          const sh = Math.max(1, stageRect.height);
+
+          // Update virtual mouse cursor on phone in real-time
+          remoteCursorNormX = Math.max(0, Math.min(1, remoteCursorNormX + (dx * 1.35) / sw));
+          remoteCursorNormY = Math.max(0, Math.min(1, remoteCursorNormY + (dy * 1.35) / sh));
+          updateVirtualCursorPosition(remoteCursorNormX, remoteCursorNormY);
+
+          // Send absolute move to host
+          sendInputPayload({
+            type: 'move',
+            x: remoteCursorNormX,
+            y: remoteCursorNormY
+          });
+          return;
+        }
+
+        // 3. Touch mode single touch drag / click / 1-finger pan
+        if (!singleTouch || singleTouch.rightClickTriggered) return;
+        let activeTouch = null;
+        for (let i = 0; i < e.touches.length; i++) {
+          if (e.touches[i].identifier === singleTouch.id) {
+            activeTouch = e.touches[i];
+            break;
+          }
+        }
+        if (!activeTouch) return;
+
+        const dist = Math.hypot(activeTouch.clientX - singleTouch.startX, activeTouch.clientY - singleTouch.startY);
+
+        // In Zoom Mode (currentZoom > 1.01 || currentZoom < 0.99):
+        // 1-FINGER SWIPE PANS / GLIDES THE DESKTOP SCREEN (OSLink style - layaknya screen HP!)
+        if (currentZoom > 1.01 || currentZoom < 0.99) {
+          if (!singleTouch.isPanning && dist >= 7) {
+            singleTouch.isPanning = true;
+            clearPendingSingleTap();
+            if (rightClickHoldTimer) {
+              clearTimeout(rightClickHoldTimer);
+              rightClickHoldTimer = null;
+            }
+          }
+
+          if (singleTouch.isPanning) {
+            const dx = activeTouch.clientX - singleTouch.lastX;
+            const dy = activeTouch.clientY - singleTouch.lastY;
+            panOffsetX += dx;
+            panOffsetY += dy;
+            singleTouch.lastX = activeTouch.clientX;
+            singleTouch.lastY = activeTouch.clientY;
+            applyZoomAndPan();
+            showFeedback(activeTouch.clientX, activeTouch.clientY, false);
+            return;
+          }
+        } else {
+          // Standard 1.0x Fit Mode: dragging moves mouse / selects on PC
+          if (!singleTouch.hasDragged && dist >= DRAG_THRESHOLD_PX) {
+            singleTouch.hasDragged = true;
+            lastTapTime = 0;
+            clearPendingSingleTap();
+            if (rightClickHoldTimer) {
+              clearTimeout(rightClickHoldTimer);
+              rightClickHoldTimer = null;
+            }
+            if (!singleTouch.downSent) {
+              singleTouch.downSent = true;
+              sendPointer('down', singleTouch.startX, singleTouch.startY);
+            }
+          }
+
+          if (singleTouch.hasDragged) {
+            singleTouch.lastX = activeTouch.clientX;
+            singleTouch.lastY = activeTouch.clientY;
+            lastLocalInputTime = performance.now();
+            const stage = document.getElementById('video-stage');
+            if (stage) {
+              const rect = stage.getBoundingClientRect();
+              if (rect.width && rect.height) {
+                remoteCursorNormX = Math.max(0, Math.min(1, (activeTouch.clientX - rect.left) / rect.width));
+                remoteCursorNormY = Math.max(0, Math.min(1, (activeTouch.clientY - rect.top) / rect.height));
+                updateVirtualCursorPosition(remoteCursorNormX, remoteCursorNormY);
+              }
+            }
+            sendPointer('move', activeTouch.clientX, activeTouch.clientY);
+            showFeedback(activeTouch.clientX, activeTouch.clientY, 'dragging');
+          }
+        }
       }, { passive: false });
 
       surface.addEventListener('touchend', (e) => {
-        if (e.changedTouches.length === 1) sendTouch('up', e.changedTouches[0]);
+        e.preventDefault();
+
+        // 1. Two-finger release
+        if (twoFingerState) {
+          if (e.touches.length === 0) {
+            if (!twoFingerState.moved && !twoFingerState.isPinching) {
+              triggerCursorRipple('right-click');
+              if (pointerInteractionMode === 'trackpad') {
+                sendInputPayload({
+                  type: 'right_click',
+                  x: remoteCursorNormX,
+                  y: remoteCursorNormY
+                });
+              } else {
+                sendPointer('right_click', twoFingerState.startX, twoFingerState.startY);
+              }
+              if (navigator.vibrate) {
+                try { navigator.vibrate(20); } catch (_) {}
+              }
+            }
+            twoFingerState = null;
+          } else if (e.touches.length === 1) {
+            twoFingerState = null;
+          }
+          return;
+        }
+
+        // 2. Trackpad mode tap and double tap
+        if (pointerInteractionMode === 'trackpad') {
+          isUserDraggingTrackpad = false;
+          lastLocalInputTime = performance.now();
+          if (!singleTouch) return;
+          if (singleTouch.isTap) {
+            const now = performance.now();
+            if (lastTapTime > 0 && (now - lastTapTime) <= DOUBLE_TAP_MAX_DELAY_MS) {
+              clearPendingSingleTap();
+              lastTapTime = 0;
+              triggerCursorRipple('double_click');
+              sendInputPayload({
+                type: 'double_click',
+                x: remoteCursorNormX,
+                y: remoteCursorNormY
+              });
+              if (navigator.vibrate) {
+                try { navigator.vibrate([15, 35, 15]); } catch (_) {}
+              }
+            } else {
+              lastTapTime = now;
+              clearPendingSingleTap();
+              pendingSingleTapTimer = setTimeout(() => {
+                triggerCursorRipple('click');
+                sendInputPayload({
+                  type: 'click',
+                  x: remoteCursorNormX,
+                  y: remoteCursorNormY
+                });
+                pendingSingleTapTimer = null;
+              }, 180);
+            }
+          }
+          singleTouch = null;
+          return;
+        }
+
+        // 3. Touch mode tap / double-tap / pan / drag release
+        if (!singleTouch) return;
+        let ended = false;
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          if (e.changedTouches[i].identifier === singleTouch.id) {
+            ended = true;
+            break;
+          }
+        }
+        if (!ended) return;
+
+        if (rightClickHoldTimer) {
+          clearTimeout(rightClickHoldTimer);
+          rightClickHoldTimer = null;
+        }
+
+        if (singleTouch.rightClickTriggered) {
+          singleTouch = null;
+          hideFeedback();
+          return;
+        }
+
+        // If the user was panning with 1 finger in zoom mode: do NOT click!
+        if (singleTouch.isPanning) {
+          singleTouch = null;
+          hideFeedback();
+          return;
+        }
+
+        // If mouse was down on PC (from 1.0x drag): send mouse up
+        if (singleTouch.downSent) {
+          clearPendingSingleTap();
+          sendPointer('up', singleTouch.lastX, singleTouch.lastY);
+          singleTouch = null;
+          hideFeedback();
+          return;
+        }
+
+        // Otherwise: IT IS A TAP! The user pressed a button on the desktop!
+        const cx = singleTouch.startX;
+        const cy = singleTouch.startY;
+        const now = performance.now();
+
+        // Check if this tap is part of a quick double-tap (<= 450ms)
+        if (lastTapTime > 0 && (now - lastTapTime) <= DOUBLE_TAP_MAX_DELAY_MS && Math.hypot(cx - lastTapX, cy - lastTapY) <= DOUBLE_TAP_MAX_DIST_PX) {
+          lastTapTime = 0;
+          clearPendingSingleTap();
+          triggerCursorRipple('double_click');
+          sendPointer('double_click', cx, cy);
+          showFeedback(cx, cy, false);
+          if (navigator.vibrate) {
+            try { navigator.vibrate([15, 35, 15]); } catch (_) {}
+          }
+        } else {
+          lastTapTime = now;
+          lastTapX = cx;
+          lastTapY = cy;
+          // Send click immediately with zero delay so desktop buttons, [X], menus respond instantly!
+          triggerCursorRipple('click');
+          sendPointer('click', cx, cy);
+          showFeedback(cx, cy, false);
+          if (navigator.vibrate) {
+            try { navigator.vibrate(15); } catch (_) {}
+          }
+        }
+
+        singleTouch = null;
+        hideFeedback();
       }, { passive: false });
+
+      surface.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        lastLocalInputTime = performance.now();
+        const dy = e.deltaY < 0 ? 1 : (e.deltaY > 0 ? -1 : 0);
+        if (dy !== 0) {
+          if (pointerInteractionMode === 'trackpad') {
+            sendInputPayload({
+              type: 'scroll',
+              dy: dy * 2,
+              x: remoteCursorNormX,
+              y: remoteCursorNormY
+            });
+          } else {
+            sendPointer('scroll', e.clientX, e.clientY, { dy: dy * 2 });
+          }
+        }
+      }, { passive: false });
+
+      setupScrollButtons();
+
+      surface.addEventListener('touchcancel', (e) => {
+        e.preventDefault();
+        twoFingerState = null;
+        cancelSingleTouch(true);
+      }, { passive: false });
+
+      surface.addEventListener('dblclick', (e) => {
+        e.preventDefault();
+        sendPointer('double_click', e.clientX, e.clientY);
+      });
+
+      surface.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        mouseDown = true;
+        sendPointer('down', e.clientX, e.clientY);
+      });
+      surface.addEventListener('mousemove', (e) => {
+        if (mouseDown) sendPointer('move', e.clientX, e.clientY);
+      });
+      surface.addEventListener('mouseup', (e) => {
+        if (mouseDown) {
+          mouseDown = false;
+          sendPointer('up', e.clientX, e.clientY);
+        }
+      });
+
+      // Allow tapping on margin/edges of viewport-container to reach extreme edge buttons
+      const container = document.getElementById('viewport-container');
+      if (container && container.dataset.touchBound !== '1') {
+        container.dataset.touchBound = '1';
+        let containerTapStart = 0;
+        let containerStartX = 0, containerStartY = 0;
+
+        container.addEventListener('pointerdown', (e) => {
+          if (e.target.closest('#video-stage, #oslink-sidebar, .oslink-drawer, #oslink-zoom-hud, #oslink-minimap, #oslink-fab, #oslink-mouse-widget, #trackpad-bar, #vk-dock, #modal-quit, .modal-box')) return;
+          containerTapStart = performance.now();
+          containerStartX = e.clientX;
+          containerStartY = e.clientY;
+        }, { passive: true });
+
+        container.addEventListener('pointerup', (e) => {
+          if (e.target.closest('#video-stage, #oslink-sidebar, .oslink-drawer, #oslink-zoom-hud, #oslink-minimap, #oslink-fab, #oslink-mouse-widget, #trackpad-bar, #vk-dock, #modal-quit, .modal-box')) return;
+          if (performance.now() - containerTapStart < 400 && Math.hypot(e.clientX - containerStartX, e.clientY - containerStartY) < 15) {
+            triggerCursorRipple('click');
+            sendPointer('click', e.clientX, e.clientY);
+            if (navigator.vibrate) {
+              try { navigator.vibrate(15); } catch (_) {}
+            }
+          }
+        }, { passive: true });
+      }
     }
 
-    let isContainFit = true;
-    function toggleFit() {
-      const videoEl = document.getElementById('remote-video');
-      isContainFit = !isContainFit;
-      videoEl.style.objectFit = isContainFit ? 'contain' : 'cover';
+    function updateVideoStageLayout() {
+      const container = document.getElementById('viewport-container');
+      const stage = document.getElementById('video-stage');
+      if (!container || !stage || container.style.display === 'none') return;
+
+      const cw = container.clientWidth || window.innerWidth;
+      const ch = container.clientHeight || window.innerHeight;
+      const vw = videoNaturalWidth || 1366;
+      const vh = videoNaturalHeight || 768;
+
+      // Always maintain exact native host aspect ratio: touch stage == rendered image exactly 1:1 with zero offset
+      const scale = Math.min(cw / vw, ch / vh);
+      const w = Math.max(1, Math.round(vw * scale));
+      const h = Math.max(1, Math.round(vh * scale));
+      stage.style.width = `${w}px`;
+      stage.style.height = `${h}px`;
+
+      if (currentZoom > 1.01 || currentZoom < 0.99) {
+        applyZoomAndPan();
+      } else {
+        stage.style.transform = '';
+      }
+      updateVirtualCursorPosition(remoteCursorNormX, remoteCursorNormY);
     }
+
+    function toggleFit() {
+      const btn = document.getElementById('btn-fit');
+      const sideLbl = document.getElementById('oslink-lbl-fit');
+      const drawerLbl = document.getElementById('drawer-lbl-fit');
+      const container = document.getElementById('viewport-container');
+      const stage = document.getElementById('video-stage');
+      const cw = container ? container.clientWidth : window.innerWidth;
+      const ch = container ? container.clientHeight : window.innerHeight;
+      const sw = stage ? stage.clientWidth : cw;
+      const sh = stage ? stage.clientHeight : ch;
+
+      if (displayMode === 'fit') {
+        displayMode = 'fill';
+        // Zoom-to-fill proportionally without stretching or coordinate distortion
+        currentZoom = Math.max(cw / sw, ch / sh);
+        applyZoomAndPan();
+        if (btn) btn.innerText = 'Rasio: Penuh';
+        if (sideLbl) sideLbl.innerText = 'Penuh';
+        if (drawerLbl) drawerLbl.innerText = 'Rasio: Penuh';
+        showToast('Rasio Layar: Penuh (Zoom Pas)');
+      } else {
+        displayMode = 'fit';
+        resetZoom();
+        if (btn) btn.innerText = 'Rasio: Pas';
+        if (sideLbl) sideLbl.innerText = 'Pas';
+        if (drawerLbl) drawerLbl.innerText = 'Rasio: Pas';
+        showToast('Rasio Layar: Pas (100%)');
+      }
+    }
+
+    async function toggleLandscape() {
+      isLandscapeLocked = !isLandscapeLocked;
+      const btn = document.getElementById('btn-rotate');
+      btn.innerText = isLandscapeLocked ? '🔄 Portrait' : '🔄 Landscape';
+
+      if (window.MirrorDroidApp && typeof window.MirrorDroidApp.setLandscape === 'function') {
+        window.MirrorDroidApp.setLandscape(isLandscapeLocked);
+        setTimeout(updateVideoStageLayout, 250);
+        return;
+      }
+
+      try {
+        if (isLandscapeLocked) {
+          if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
+            await document.documentElement.requestFullscreen();
+          }
+          if (screen.orientation && screen.orientation.lock) {
+            await screen.orientation.lock('landscape');
+          }
+        } else {
+          if (screen.orientation && screen.orientation.unlock) {
+            screen.orientation.unlock();
+          }
+          if (document.fullscreenElement && document.exitFullscreen) {
+            await document.exitFullscreen();
+          }
+        }
+      } catch (e) {
+        console.debug("Orientation lock fallback:", e);
+      }
+      setTimeout(updateVideoStageLayout, 200);
+    }
+
+    let isMobileFullscreen = false;
+
+    async function toggleMobileFullscreen() {
+      const btn = document.getElementById('btn-fullscreen');
+      const docEl = document.documentElement;
+      const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+      isMobileFullscreen = !isMobileFullscreen;
+
+      try {
+        if (isMobileFullscreen && !fsEl) {
+          if (docEl.requestFullscreen) {
+            await docEl.requestFullscreen();
+          } else if (docEl.webkitRequestFullscreen) {
+            docEl.webkitRequestFullscreen();
+          }
+        } else if (!isMobileFullscreen && fsEl) {
+          if (document.exitFullscreen) {
+            await document.exitFullscreen();
+          } else if (document.webkitExitFullscreen) {
+            document.webkitExitFullscreen();
+          }
+        }
+      } catch (e) {
+        console.debug("Fullscreen API fallback:", e);
+      }
+
+      if (window.MirrorDroidApp && typeof window.MirrorDroidApp.setLandscape === 'function' && isMobileFullscreen && !isLandscapeLocked) {
+        isLandscapeLocked = true;
+        const rotBtn = document.getElementById('btn-rotate');
+        if (rotBtn) rotBtn.innerText = '🔄 Portrait';
+        window.MirrorDroidApp.setLandscape(true);
+      }
+
+      if (btn) {
+        btn.innerText = isMobileFullscreen ? '✕ Exit Full' : '⛶ Full';
+      }
+      setTimeout(updateVideoStageLayout, 200);
+    }
+
+    function toggleHudVisibility() {
+      isHudMinimized = !isHudMinimized;
+      const hudStatus = document.getElementById('hud-status');
+      const btnKeyboard = document.getElementById('btn-keyboard');
+      const btnRotate = document.getElementById('btn-rotate');
+      const btnFit = document.getElementById('btn-fit');
+      const btnFs = document.getElementById('btn-fullscreen');
+      if (hudStatus) hudStatus.style.display = isHudMinimized ? 'none' : 'flex';
+      // Keep Keyboard button always visible so Android users can always type at any time
+      if (btnKeyboard) btnKeyboard.style.display = 'inline-block';
+      if (btnRotate) btnRotate.style.display = isHudMinimized ? 'none' : 'inline-block';
+      if (btnFit) btnFit.style.display = isHudMinimized ? 'none' : 'inline-block';
+      if (btnFs) btnFs.style.display = isHudMinimized ? 'none' : 'inline-block';
+    }
+
+    window.addEventListener('resize', updateVideoStageLayout);
+    window.addEventListener('orientationchange', () => setTimeout(updateVideoStageLayout, 200));
 
     function disconnect() {
-      if (pingInterval) clearInterval(pingInterval);
-      if (pc) pc.close();
-      if (ws) ws.close();
+      manualDisconnectThisSession = true;
+      toggleVirtualKeyboard(false);
+      if (pingInterval) { clearInterval(pingInterval); pingInterval = null; }
+      if (dataChannel) { try { dataChannel.close(); } catch (_) {} dataChannel = null; }
+      if (pc) { try { pc.close(); } catch (_) {} pc = null; }
+      if (ws) { try { ws.onclose = null; ws.close(); } catch (_) {} ws = null; }
+      if (isLandscapeLocked) {
+        isLandscapeLocked = false;
+        if (window.MirrorDroidApp && typeof window.MirrorDroidApp.setLandscape === 'function') {
+          window.MirrorDroidApp.setLandscape(false);
+        }
+      }
       document.getElementById('viewport-container').style.display = 'none';
       document.getElementById('setup-panel').style.display = 'flex';
       fetchDevices();
+      if (window.MirrorDroidApp && typeof window.MirrorDroidApp.openSetup === 'function') {
+        window.MirrorDroidApp.openSetup();
+      }
     }
+
+    // Auto-unlock video playback on mobile devices upon user interaction
+    const userInteractionUnlock = () => {
+      const v = document.getElementById('remote-video');
+      if (v && v.paused && v.srcObject) {
+        v.play().catch(() => {});
+      }
+    };
+    window.addEventListener('touchstart', userInteractionUnlock, { passive: true, capture: true });
+    window.addEventListener('touchend', userInteractionUnlock, { passive: true, capture: true });
+    window.addEventListener('click', userInteractionUnlock, { passive: true, capture: true });
 
     window.onload = initPage;
   </script>

@@ -465,3 +465,82 @@ async def test_signaling_websocket_auth_and_isolation():
         err_resp = json.loads(await asyncio.wait_for(ws_invalid.recv(), timeout=3.0))
         assert err_resp["type"] == "auth_error"
 
+
+@pytest.mark.anyio
+async def test_dev_desktop_hostkey_mobile_cross_auth_and_ws_signaling():
+    """
+    Verifies a desktop in Dev Mode registering its permanent hostKeyToken allows
+    a mobile client authenticated with that HostKey to discover, pair, approve,
+    and relay video/ping over WebSocket, while wrong HostKeys remain blocked.
+    """
+    import websockets
+
+    dev_token = "dev_desktop_host_alpha"
+    hostkey_token = "hostkey_desktop_bound_secret_987654"
+    wrong_hostkey = "hostkey_wrong_attacker_secret_000000"
+    dev_id = f"dev-hk-laptop-{int(time.time())}"
+
+    urllib.request.urlopen(urllib.request.Request(
+        f"{SIGNALING_BASE}/v1/devices",
+        data=json.dumps({
+            "deviceId": dev_id,
+            "deviceName": "Dev Host + HostKey",
+            "token": dev_token,
+            "hostKeyToken": hostkey_token,
+        }).encode(),
+        headers={"Content-Type": "application/json"},
+    ))
+
+    # Wrong HostKey must be rejected with 403
+    bad_pair = urllib.request.Request(
+        f"{SIGNALING_BASE}/v1/pair-requests",
+        data=json.dumps({"targetDeviceId": dev_id, "mobileDeviceId": "MOB-BAD", "token": wrong_hostkey}).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    with pytest.raises(urllib.error.HTTPError) as exc:
+        urllib.request.urlopen(bad_pair, timeout=3)
+    assert exc.value.code == 403
+
+    # Correct HostKey sees the desktop and creates pair request cleanly
+    dev_list = json.loads(urllib.request.urlopen(urllib.request.Request(
+        f"{SIGNALING_BASE}/v1/devices",
+        headers={"Authorization": f"Bearer {hostkey_token}"},
+    )).read().decode())
+    assert any(d["deviceId"] == dev_id for d in dev_list["devices"])
+
+    preq_resp = json.loads(urllib.request.urlopen(urllib.request.Request(
+        f"{SIGNALING_BASE}/v1/pair-requests",
+        data=json.dumps({"targetDeviceId": dev_id, "mobileDeviceId": "MOB-HK", "token": hostkey_token}).encode(),
+        headers={"Content-Type": "application/json"},
+    )).read().decode())
+    request_id = preq_resp["requestId"]
+
+    # Desktop polling with dev_token sees the pending HostKey request and approves it
+    pend = json.loads(urllib.request.urlopen(urllib.request.Request(
+        f"{SIGNALING_BASE}/v1/pair-requests/pending?deviceId={dev_id}",
+        headers={"Authorization": f"Bearer {dev_token}"},
+    )).read().decode())
+    assert any(r["requestId"] == request_id for r in pend["requests"])
+
+    dec = json.loads(urllib.request.urlopen(urllib.request.Request(
+        f"{SIGNALING_BASE}/v1/pair-requests/{request_id}/decision",
+        data=json.dumps({"action": "approve", "permission": "control", "token": dev_token}).encode(),
+        headers={"Content-Type": "application/json"},
+    )).read().decode())
+    session_id = dec["sessionId"]
+
+    async with websockets.connect(WS_SIGNALING_URL) as ws_s, websockets.connect(WS_SIGNALING_URL) as ws_r:
+        await ws_s.send(json.dumps({"type": "auth", "sessionId": session_id, "token": dev_token, "role": "sender"}))
+        await ws_r.send(json.dumps({"type": "auth", "sessionId": session_id, "token": hostkey_token, "role": "receiver"}))
+        assert json.loads(await asyncio.wait_for(ws_s.recv(), timeout=3.0))["type"] == "auth_success"
+        assert json.loads(await asyncio.wait_for(ws_r.recv(), timeout=3.0))["type"] == "auth_success"
+
+        await ws_s.send(json.dumps({"type": "relay_frame", "id": 42, "image": "AAAA", "w": 960, "h": 540}))
+        got_relay = False
+        for _ in range(3):
+            msg = json.loads(await asyncio.wait_for(ws_r.recv(), timeout=3.0))
+            if msg.get("type") == "relay_frame" and msg.get("id") == 42:
+                got_relay = True
+                break
+        assert got_relay
+

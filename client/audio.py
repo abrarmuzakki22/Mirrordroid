@@ -616,6 +616,7 @@ class AudioThread(QThread):
             if self.decoder:
                 self.decoder.initialize()
 
+            silent_heartbeats = 0
             while self._running:
                 packet = self.reader.read_packet()
                 if packet is None:
@@ -624,6 +625,13 @@ class AudioThread(QThread):
                     break
 
                 if not packet.data:
+                    if self.packet_count == 0:
+                        silent_heartbeats += 1
+                        if silent_heartbeats >= 3:
+                            logger.warning("Server is in silent mode (audio capture blocked on device).")
+                            if self._running and PYSIDE_AUDIO_AVAILABLE:
+                                self.audio_error.emit("Audio internal tidak tersedia/diblokir di HP")
+                            break
                     continue
 
                 self.packet_count += 1

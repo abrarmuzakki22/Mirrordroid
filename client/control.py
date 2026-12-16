@@ -290,13 +290,13 @@ class ControlSender:
         msg += encoded
         self._send(msg)
 
-    def set_screen_power_mode(self, mode: int):
+    def set_screen_power_mode(self, mode: int) -> bool:
         """
         Sets the screen power mode.
         0 = OFF, 2 = NORMAL
         """
         msg = struct.pack('>BB', TYPE_SET_SCREEN_POWER_MODE, mode)
-        self._send(msg)
+        return self._send(msg)
 
     def rotate_device(self):
         """Requests the device to auto-rotate."""
@@ -327,10 +327,10 @@ class ControlSender:
         """Convenience: press Volume Down."""
         self.inject_keycode_press(KEYCODE_VOLUME_DOWN)
 
-    def _send(self, data: bytes):
+    def _send(self, data: bytes) -> bool:
         """Sends data over the socket, handling partial sends."""
         if self._socket is None:
-            return
+            return False
         try:
             total_sent = 0
             while total_sent < len(data):
@@ -338,8 +338,10 @@ class ControlSender:
                 if sent == 0:
                     raise ConnectionError("Control socket closed")
                 total_sent += sent
+            return True
         except (ConnectionError, OSError, BrokenPipeError) as e:
             logger.error(f"Failed to send control message: {e}")
+            return False
 
     def close(self):
         """Closes the control socket."""

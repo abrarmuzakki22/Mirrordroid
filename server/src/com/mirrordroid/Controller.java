@@ -42,6 +42,7 @@ public class Controller implements Runnable {
     // Reverse channel types (server → client)
     private static final int REVERSE_TYPE_CLIPBOARD = 0;
     private static final int REVERSE_TYPE_DEVICE_ROTATED = 1;
+    private static final int REVERSE_TYPE_SCREEN_POWER_STATE = 2;
 
     // Limits
     private static final int MAX_TEXT_LENGTH = 300;
@@ -96,6 +97,7 @@ public class Controller implements Runnable {
     @Override
     public void run() {
         System.out.println("[MirrorDroid] Controller started.");
+        device.setScreenPowerListener(() -> sendScreenPowerState(2));
         try {
             while (running) {
                 int type = readByte();
@@ -112,6 +114,7 @@ public class Controller implements Runnable {
             e.printStackTrace();
         } finally {
             running = false;
+            device.setScreenPowerListener(null);
             System.out.println("[MirrorDroid] Controller stopped.");
         }
     }
@@ -532,8 +535,10 @@ public class Controller implements Runnable {
 
     private void handleSetScreenPowerMode() throws IOException {
         byte[] data = readExact(1);
-        int mode = data[0] & 0xFF;
-        device.setScreenPowerMode(mode);
+        final int mode = data[0] & 0xFF;
+        Thread worker = new Thread(() -> device.setScreenPowerMode(mode), "screen-power-worker");
+        worker.setDaemon(true);
+        worker.start();
     }
 
     private void handleRotateDevice() {
@@ -548,6 +553,18 @@ public class Controller implements Runnable {
 
     // --- Reverse channel (server → client) ---
 
+
+    public void sendScreenPowerState(int mode) {
+        try {
+            byte[] payload = new byte[]{(byte) REVERSE_TYPE_SCREEN_POWER_STATE, (byte) mode};
+            synchronized (output) {
+                output.write(payload);
+                output.flush();
+            }
+        } catch (IOException e) {
+            System.err.println("[MirrorDroid] Failed to send screen power state: " + e);
+        }
+    }
 
     /**
      * Sends a DEVICE_ROTATED message to the client.

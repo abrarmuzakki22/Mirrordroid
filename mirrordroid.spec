@@ -32,6 +32,8 @@ hidden_imports = [
     'av.video',
     'av.video.frame',
     'numpy',
+    'qrcode',
+    'PIL',
 ]
 hidden_imports += collect_submodules('client')
 

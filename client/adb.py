@@ -20,7 +20,7 @@ import zipfile
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Optional
+from typing import Dict, List, Optional, Tuple
 
 logger = logging.getLogger("mirrordroid.adb")
 
@@ -64,9 +64,9 @@ class AdbDevice:
         if self.state == DeviceState.UNAUTHORIZED:
             return "Check phone for USB debugging authorization dialog"
         elif self.state == DeviceState.OFFLINE:
-            return "Device offline — try unplugging and replugging USB"
+            return "Device offline - try unplugging and replugging USB"
         elif self.state == DeviceState.NO_PERMISSIONS:
-            return "Permission denied — run: sudo adb kill-server && sudo adb start-server"
+            return "Permission denied - run: sudo adb kill-server && sudo adb start-server"
         elif self.state == DeviceState.DEVICE:
             return "Connected"
         return f"State: {self.state.value}"
@@ -75,6 +75,11 @@ class AdbDevice:
 class AdbError(Exception):
     """Raised when an ADB command fails."""
     pass
+
+
+# Global tracking of active mirror server processes across all AdbManager instances
+_GLOBAL_SERVER_PROCESSES: Dict[str, subprocess.Popen] = {}
+_GLOBAL_PROCESS_LOCK = threading.Lock()
 
 
 class AdbManager:
@@ -167,7 +172,8 @@ class AdbManager:
         try:
             result = subprocess.run(
                 [path, "version"],
-                capture_output=True, text=True, timeout=5
+                capture_output=True, text=True, timeout=5,
+                creationflags=(subprocess.CREATE_NO_WINDOW if platform.system() == "Windows" else 0)
             )
             return result.returncode == 0 and "Android Debug Bridge" in result.stdout
         except (subprocess.TimeoutExpired, FileNotFoundError, PermissionError):
@@ -319,6 +325,29 @@ class AdbManager:
         except Exception:
             return []
 
+    def has_active_sessions(self) -> bool:
+        """Returns True if any mirroring server process is currently running and active, or if mirror sockets are open."""
+        with _GLOBAL_PROCESS_LOCK:
+            for p in list(_GLOBAL_SERVER_PROCESSES.values()):
+                if p is not None and p.poll() is None:
+                    return True
+            for p in list(self._server_processes.values()):
+                if p is not None and p.poll() is None:
+                    return True
+            if self._server_process is not None and self._server_process.poll() is None:
+                return True
+
+        # Socket probe on base video ports (27183, 27193)
+        for base_port in (27183, 27193):
+            try:
+                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                    s.settimeout(0.05)
+                    if s.connect_ex(('127.0.0.1', base_port)) == 0:
+                        return True
+            except Exception:
+                pass
+        return False
+
     def list_devices(self, auto_recover: bool = False) -> list[AdbDevice]:
         """
         Lists connected ADB devices with their states.
@@ -333,6 +362,11 @@ class AdbManager:
             return devices
 
         if auto_recover:
+            # CRITICAL: Never kill or restart host ADB daemon while a live mirroring session is active!
+            # Doing so tears down port 5037, kills adb forwards, and abruptly disconnects the video/audio stream.
+            if self.has_active_sessions():
+                return devices
+
             # Check for Wireless Debugging devices via mDNS before restarting server
             try:
                 mdns_targets = self.discover_mdns_services(timeout=1)
@@ -369,13 +403,17 @@ class AdbManager:
         except Exception:
             return []
 
-    def restart_server(self, min_interval: float = 20.0) -> bool:
+    def restart_server(self, min_interval: float = 20.0, force: bool = False) -> bool:
         """Restarts the host ADB daemon to re-enumerate stale USB transports.
 
-        Returns False when a restart happened recently. The reconnect loop must
-        not keep killing the daemon: USB enumeration never settles when every
-        scan is followed by another restart.
+        Returns False when a restart happened recently or when an active session is running.
+        The reconnect loop must not keep killing the daemon: USB enumeration never settles
+        when every scan is followed by another restart.
         """
+        if not force and self.has_active_sessions():
+            logger.info("Skipping ADB daemon restart because an active mirroring session is in progress.")
+            return False
+
         with self._daemon_restart_lock:
             now = time.monotonic()
             if now - self._last_daemon_restart < min_interval:
@@ -398,13 +436,17 @@ class AdbManager:
         self.start_server()
         return True
 
-    def hard_reset(self, min_interval: float = 30.0) -> bool:
+    def hard_reset(self, min_interval: float = 30.0, force: bool = False) -> bool:
         """Kills every ADB process and starts a fresh daemon.
 
         Last-resort USB recovery: force-killing only the port-5037 listener is
         not enough when other adb clients still hold stale WinUSB handles. Used
         on the second reconnect attempt, before falling back to passive waits.
         """
+        if not force and self.has_active_sessions():
+            logger.info("Skipping ADB hard reset because an active mirroring session is in progress.")
+            return False
+
         with self._daemon_restart_lock:
             now = time.monotonic()
             if now - self._last_hard_reset < min_interval:
@@ -568,18 +610,27 @@ class AdbManager:
                 pass
 
         try:
-            self._run_adb(["-s", serial, "shell", "appops", "set", "com.android.shell", "RECORD_AUDIO", "allow"], timeout=3)
+            self._run_adb([
+                "-s", serial, "shell",
+                "settings delete global debug_app 2>/dev/null; "
+                "am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS 2>/dev/null; "
+                "appops set com.android.shell RECORD_AUDIO allow 2>/dev/null || true"
+            ], timeout=3)
         except Exception:
             pass
         # Pass the classpath as a VM option: some vendor ROMs (e.g. Infinix X689B,
         # Android 11) ignore the CLASSPATH env var for app_process, which makes
         # the runtime abort with ClassNotFoundException before main() runs.
+        # Giving a dedicated --nice-name prevents Android ActivityManager/AppProfiler
+        # from treating the background server process as 'null' and triggering heap dump alerts.
         cmd = [
             self.adb_path, "-s", serial, "shell",
             f"CLASSPATH={self.SERVER_REMOTE_PATH}",
             "app_process",
             f"-Djava.class.path={self.SERVER_REMOTE_PATH}",
-            "/", self.SERVER_CLASS,
+            "/data/local/tmp",
+            "--nice-name=mirrordroid_server",
+            self.SERVER_CLASS,
         ]
 
         if max_size > 0:
@@ -631,21 +682,38 @@ class AdbManager:
         t_out.start()
         t_err.start()
 
-        self._server_processes[serial] = process
-        self._server_process = process
+        with _GLOBAL_PROCESS_LOCK:
+            _GLOBAL_SERVER_PROCESSES[serial] = process
+            self._server_processes[serial] = process
+            self._server_process = process
         return process
 
 
     def kill_server(self, serial: str):
-        """Kills any running MirrorDroid server on the device."""
+        """Kills any running MirrorDroid server process on the device without killing unrelated apps or the client APK."""
+        with _GLOBAL_PROCESS_LOCK:
+            _GLOBAL_SERVER_PROCESSES.pop(serial, None)
         try:
+            # Target ONLY processes that run mirrordroid-server.jar, com.mirrordroid.Server, or mirrordroid_server.
+            # Never run blanket 'killall -9 app_process' or match 'com.mirrordroid', which kills
+            # the Android client app (com.mirrordroid.mobile)!
             kill_cmd = (
-                "pkill -9 -f mirrordroid; "
-                "pkill -9 -f com.mirrordroid; "
-                "pkill -9 -f mirrordroid-server.jar; "
-                "killall -9 app_process 2>/dev/null; "
-                "killall -9 app_process64 2>/dev/null; "
-                "killall -9 app_process32 2>/dev/null; "
+                "pkill -9 -f mirrordroid_server 2>/dev/null; "
+                "pkill -9 -f mirrordroid-server.jar 2>/dev/null; "
+                "pkill -9 -f com.mirrordroid.Server 2>/dev/null; "
+                "for pid in $(pidof app_process64 app_process32 app_process mirrordroid_server 2>/dev/null); do "
+                "  cmd=$(cat /proc/$pid/cmdline 2>/dev/null | tr '\\0' ' '); "
+                "  case \"$cmd\" in "
+                "    *mirrordroid_server*|*mirrordroid-server*|*com.mirrordroid.Server*) kill -9 $pid 2>/dev/null ;; "
+                "  esac; "
+                "done; "
+                "for i in 1 2 3 4 5; do "
+                "  pids=$(pidof mirrordroid_server 2>/dev/null); "
+                "  [ -z \"$pids\" ] && break; "
+                "  sleep 0.1; "
+                "done; "
+                "settings delete global debug_app 2>/dev/null; "
+                "am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS 2>/dev/null; "
                 "true"
             )
             self._run_adb(["-s", serial, "shell", kill_cmd], timeout=4)
@@ -979,6 +1047,11 @@ class AdbManager:
         """Pushes a file to the device."""
         self._run_adb(["-s", serial, "push", local_path, remote_path])
 
+    def shell(self, serial: str, command: str, timeout: int = 10) -> str:
+        """Executes a shell command on the device via ADB and returns stdout."""
+        res = self._run_adb(["-s", serial, "shell", command], timeout=timeout)
+        return res.stdout or ""
+
     # --- ADB command runner ---
 
     def _run_adb(self, args: list[str], timeout: int = 30) -> subprocess.CompletedProcess:
@@ -1022,7 +1095,7 @@ class AdbManager:
             return
 
         if self._daemon_port_open():
-            logger.warning("Host ADB daemon is not responding — restarting it...")
+            logger.warning("Host ADB daemon is not responding - restarting it...")
             self._force_kill_adb_server()
             self._wait_port_free(2.0)
 
@@ -1030,7 +1103,7 @@ class AdbManager:
             self._run_adb(["start-server"], timeout=timeout)
             return
         except AdbError as e:
-            logger.warning(f"ADB daemon failed to start ({e}) — escalating recovery...")
+            logger.warning(f"ADB daemon failed to start ({e}) - escalating recovery...")
 
         self._kill_all_adb_processes()
         self._wait_port_free(2.0)

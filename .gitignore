@@ -29,3 +29,9 @@ MirrorDroidMobile.apk
 /tools/aapt2-win.jar
 /tools/android-34.jar
 /tools/r8.jar
+/tools/apksig*.jar
+/tools/*.p12
+android_client/build/
+
+_internal/
+

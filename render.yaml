@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: mirrordroid-signaling
+    env: node
+    rootDir: signaling
+    plan: free
+    buildCommand: npm install --production
+    startCommand: node server.js
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: ICE_SERVERS_URLS
+        value: stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302,stun:stun.cloudflare.com:3478
+

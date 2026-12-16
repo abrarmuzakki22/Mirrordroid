@@ -85,6 +85,7 @@ public class AudioEncoder implements Runnable {
             }
 
             System.out.println("[MirrorDroid] Audio recording active.");
+            sActiveRecorder = recorder;
 
             if (codecId == CODEC_OPUS) {
                 streamOpus(recorder);
@@ -95,6 +96,9 @@ public class AudioEncoder implements Runnable {
         } catch (Throwable e) {
             System.err.println("[MirrorDroid] Audio stream stopped: " + e.getMessage());
         } finally {
+            if (sActiveRecorder == recorder) {
+                sActiveRecorder = null;
+            }
             if (recorder != null) {
                 try {
                     recorder.stop();
@@ -194,6 +198,20 @@ public class AudioEncoder implements Runnable {
     }
 
     private static volatile android.content.Context sSystemContext = null;
+    private static volatile AudioRecord sActiveRecorder = null;
+
+    public static synchronized void releaseActiveRecorder() {
+        AudioRecord rec = sActiveRecorder;
+        sActiveRecorder = null;
+        if (rec != null) {
+            try {
+                rec.stop();
+            } catch (Throwable ignored) {}
+            try {
+                rec.release();
+            } catch (Throwable ignored) {}
+        }
+    }
 
     public static synchronized android.content.Context prepareSystemContext() {
         if (sSystemContext != null) {
@@ -308,10 +326,11 @@ public class AudioEncoder implements Runnable {
     private static void startWorkaroundAndroid11() {
         if (Build.VERSION.SDK_INT == 30) {
             try {
-                System.out.println("[MirrorDroid] Android 11: Launching foreground workaround (com.android.shell/.HeapDumpActivity)...");
-                Process p = Runtime.getRuntime().exec(new String[]{"am", "start", "-n", "com.android.shell/.HeapDumpActivity"});
+                System.out.println("[MirrorDroid] Android 11: Activating transient shell foreground workaround...");
+                Process p = Runtime.getRuntime().exec(new String[]{
+                        "am", "start", "-n", "com.android.shell/.HeapDumpActivity", "--activity-no-animation"
+                });
                 p.waitFor();
-                Thread.sleep(350);
             } catch (Throwable t) {
                 System.err.println("[MirrorDroid] Android 11 workaround start failed: " + t.getMessage());
             }
@@ -321,11 +340,11 @@ public class AudioEncoder implements Runnable {
     private static void stopWorkaroundAndroid11() {
         if (Build.VERSION.SDK_INT == 30) {
             try {
-                System.out.println("[MirrorDroid] Android 11: Dismissing HeapDumpActivity via KEYCODE_BACK...");
-                Process p = Runtime.getRuntime().exec(new String[]{"input", "keyevent", "4"});
+                Process p = Runtime.getRuntime().exec(new String[]{"am", "force-stop", "com.android.shell"});
                 p.waitFor();
+                System.out.println("[MirrorDroid] Android 11: Dismissed shell foreground window cleanly.");
             } catch (Throwable t) {
-                System.err.println("[MirrorDroid] Android 11 workaround stop failed: " + t.getMessage());
+                System.err.println("[MirrorDroid] Android 11 workaround cleanup failed: " + t.getMessage());
             }
         }
     }
@@ -386,8 +405,6 @@ public class AudioEncoder implements Runnable {
                     AudioAttributes.USAGE_NOTIFICATION_EVENT,
                     AudioAttributes.USAGE_NOTIFICATION_RINGTONE,
                     AudioAttributes.USAGE_UNKNOWN,
-                    AudioAttributes.USAGE_VOICE_COMMUNICATION,
-                    AudioAttributes.USAGE_VOICE_COMMUNICATION_SIGNALLING,
             };
 
             int ruleMatchAttributeUsageConstant = audioMixingRuleClass.getField("RULE_MATCH_ATTRIBUTE_USAGE").getInt(null);
@@ -399,11 +416,6 @@ public class AudioEncoder implements Runnable {
                     addMixRuleMethod.invoke(audioMixingRuleBuilder, ruleMatchAttributeUsageConstant, attributes);
                 } catch (Throwable ignored) {}
             }
-
-            try {
-                Method voiceMethod = audioMixingRuleBuilderClass.getMethod("voiceCommunicationCaptureAllowed", boolean.class);
-                voiceMethod.invoke(audioMixingRuleBuilder, true);
-            } catch (Throwable ignored) {}
 
             Object audioMixingRule = audioMixingRuleBuilderClass.getMethod("build").invoke(audioMixingRuleBuilder);
 
@@ -563,28 +575,18 @@ public class AudioEncoder implements Runnable {
     }
 
     private AudioRecord createAudioRecord() {
+        // Release any previous leaked AudioRecord in this process before creating a new one
+        releaseActiveRecorder();
+
         // Guarantee system context and shell package identity before constructing AudioRecord
         prepareSystemContext();
-
-        boolean isAndroid11 = (Build.VERSION.SDK_INT == 30);
-        if (isAndroid11) {
-            startWorkaroundAndroid11();
-        }
 
         try {
             int minBufSize = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT);
             int bufferSize = Math.max(minBufSize * 2, 8192);
 
-            // User explicitly requested microphone capture
-            if (audioSource == 1) {
-                System.out.println("[MirrorDroid] Microphone audio requested by user.");
-                AudioRecord record = tryAudioRecord(android.media.MediaRecorder.AudioSource.MIC, bufferSize, "MIC (Requested)");
-                if (record != null) return record;
-                return tryAudioRecord(android.media.MediaRecorder.AudioSource.DEFAULT, bufferSize, "DEFAULT (Mic Requested)");
-            }
-
-            // --- Internal Audio Capture Only (audioSource == 0) ---
-            // Under NO circumstance should internal audio capture ever open the physical microphone!
+            // --- Internal Audio Capture Only ---
+            // Under NO circumstance should audio capture ever open the physical microphone (MIC / DEFAULT)!
 
             // 1. Android 13+ (API >= 33): AudioPolicy supports digital loopback and duplication
             if (Build.VERSION.SDK_INT >= 33) {
@@ -600,47 +602,77 @@ public class AudioEncoder implements Runnable {
                         System.out.println("[MirrorDroid] AudioPolicy record active with LOOP_BACK_RENDER fallback.");
                         return record;
                     }
+                } else {
+                    record = createAudioPolicyRecord(false);
+                    if (record != null && record.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) {
+                        System.out.println("[MirrorDroid] AudioPolicy record active with LOOP_BACK fallback.");
+                        return record;
+                    }
                 }
-                System.out.println("[MirrorDroid] AudioPolicy unavailable; trying fallback internal capture.");
-            } else if (audioDup) {
-                System.out.println("[MirrorDroid] Android < 13: Framework cannot duplicate internal audio to speaker; capturing via REMOTE_SUBMIX (phone speaker muted).");
+                System.out.println("[MirrorDroid] AudioPolicy unavailable; trying REMOTE_SUBMIX internal capture.");
             }
 
             // 2. REMOTE_SUBMIX: Standard internal system audio capture (scrcpy mechanism)
-            // AudioFlinger automatically routes media/video/game audio to the submix and mutes phone speakers,
-            // providing clean internal sound exclusively to the laptop without any microphone leak.
-            System.out.println("[MirrorDroid] Capturing internal media audio via REMOTE_SUBMIX (Device speakers muted, Laptop only)...");
-            AudioRecord submixRecord = tryAudioRecord(android.media.MediaRecorder.AudioSource.REMOTE_SUBMIX, bufferSize, "REMOTE_SUBMIX (System Playback)");
-            if (submixRecord != null) {
-                return submixRecord;
+            // AudioFlinger routes internal media/video/game audio to the submix without any microphone input.
+            int maxSubmixAttempts = (Build.VERSION.SDK_INT == 30) ? 1 : 3;
+            for (int attempt = 1; attempt <= maxSubmixAttempts; attempt++) {
+                System.out.println("[MirrorDroid] Capturing internal media audio via REMOTE_SUBMIX (attempt " + attempt + "/" + maxSubmixAttempts + ")...");
+                AudioRecord submixRecord = tryAudioRecord(
+                        android.media.MediaRecorder.AudioSource.REMOTE_SUBMIX,
+                        bufferSize,
+                        "REMOTE_SUBMIX (System Playback)"
+                );
+                if (submixRecord != null) {
+                    return submixRecord;
+                }
+                if (attempt < maxSubmixAttempts) {
+                    try {
+                        Thread.sleep(250);
+                    } catch (InterruptedException ignored) {
+                        break;
+                    }
+                }
+            }
+
+            // On Android 11 (API 30), AudioPolicyService rejects REMOTE_SUBMIX for uid 2000 unless
+            // com.android.shell briefly enters foreground. Force-stopping com.android.shell immediately
+            // after AudioRecord starts prevents any lingering dialog or click-blocking overlay.
+            if (Build.VERSION.SDK_INT == 30) {
+                startWorkaroundAndroid11();
+                try {
+                    for (int step = 0; step < 10; step++) {
+                        try {
+                            Thread.sleep(60);
+                        } catch (InterruptedException ignored) {
+                            break;
+                        }
+                        AudioRecord submixRecord = tryAudioRecord(
+                                android.media.MediaRecorder.AudioSource.REMOTE_SUBMIX,
+                                bufferSize,
+                                "REMOTE_SUBMIX (Android 11)"
+                        );
+                        if (submixRecord != null) {
+                            return submixRecord;
+                        }
+                    }
+                } finally {
+                    stopWorkaroundAndroid11();
+                    Device.reapplyScreenPowerOffIfNeeded();
+                }
             }
 
             // 3. Fallback: AudioPlaybackCapture (API 29+)
-            System.out.println("[MirrorDroid] Attempting AudioPlaybackCapture fallback...");
+            System.out.println("[MirrorDroid] Attempting AudioPlaybackCapture internal fallback...");
             AudioRecord playbackRecord = createPlaybackCaptureRecord();
             if (playbackRecord != null && playbackRecord.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) {
                 return playbackRecord;
             }
 
-            // 4. Fallback for older Android (e.g. Android 11 / Transsion) or restricted OEM ROMs
-            // where internal loopback is blocked by the OS: Fall back to hardware audio input
-            // so audio still plays rather than breaking the entire stream!
-            System.out.println("[MirrorDroid] Internal loopback blocked by OS/ROM; falling back to device audio input...");
-            AudioRecord micRecord = tryAudioRecord(android.media.MediaRecorder.AudioSource.MIC, bufferSize, "MIC (Device Fallback)");
-            if (micRecord != null) {
-                return micRecord;
-            }
-            AudioRecord defRecord = tryAudioRecord(android.media.MediaRecorder.AudioSource.DEFAULT, bufferSize, "DEFAULT (Device Fallback)");
-            if (defRecord != null) {
-                return defRecord;
-            }
-
-            System.err.println("[MirrorDroid] Audio capture failed on all sources.");
+            System.err.println("[MirrorDroid] Internal audio capture blocked by OS/ROM (microphone never used).");
             return null;
-        } finally {
-            if (isAndroid11) {
-                stopWorkaroundAndroid11();
-            }
+        } catch (Throwable t) {
+            System.err.println("[MirrorDroid] createAudioRecord error: " + t.getMessage());
+            return null;
         }
     }
 

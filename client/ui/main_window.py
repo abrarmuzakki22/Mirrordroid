@@ -11,7 +11,7 @@ import time
 from typing import Callable, Optional, Tuple, Any
 
 try:
-    from PySide6.QtCore import QByteArray, QEvent, Qt, QThread, Signal, QTimer, QSize, Slot
+    from PySide6.QtCore import QByteArray, QEvent, QPoint, Qt, QThread, Signal, QTimer, QSize, Slot
     from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeySequence, QPixmap
     from PySide6.QtWidgets import (
         QApplication,
@@ -63,69 +63,67 @@ def _close_quietly(obj):
 
 STITCH_THEME_STYLE = """
 /* ==========================================================
-   MirrorDroid — Stitch Obsidian Ultra Dark Workstation Theme
+   MirrorDroid · Modern Fluid Obsidian Interface Theme
    ========================================================== */
 
 QMainWindow {
-    background-color: #07090e;
-    color: #dce2f7;
-    font-family: 'Segoe UI', 'Inter', -apple-system, sans-serif;
+    background-color: #070B12;
+    color: #F0F6FC;
+    font-family: 'Plus Jakarta Sans', 'Segoe UI', 'Inter', -apple-system, sans-serif;
 }
 
-/* --- Top Overlay Menu (Acrylic Glass HUD) --- */
+/* --- Top Overlay Menu (Sleek Fluid Capsule Bar) --- */
 QFrame#topOverlayMenu {
-    background-color: rgba(11, 15, 23, 0.94);
-    border-bottom: 1px solid rgba(0, 210, 255, 0.35);
-    border-bottom-left-radius: 14px;
-    border-bottom-right-radius: 14px;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 rgba(9, 14, 24, 0.96), stop:0.5 rgba(14, 22, 38, 0.96), stop:1 rgba(9, 14, 24, 0.96));
+    border-bottom: 1px solid rgba(56, 189, 248, 0.22);
+    border-bottom-left-radius: 20px;
+    border-bottom-right-radius: 20px;
 }
 
 QFrame#fluentHeader {
     background-color: transparent;
-    border-bottom: 1px solid rgba(33, 41, 62, 0.6);
+    border-bottom: 1px solid rgba(148, 163, 184, 0.10);
     min-height: 44px;
     max-height: 44px;
     padding: 0 14px;
 }
 
 QPushButton#topPullTab {
-    background-color: rgba(16, 21, 34, 0.94);
-    border: 1px solid rgba(0, 210, 255, 0.45);
+    background-color: rgba(12, 18, 32, 0.94);
+    border: 1px solid rgba(0, 210, 255, 0.35);
     border-top: none;
-    border-bottom-left-radius: 10px;
-    border-bottom-right-radius: 10px;
+    border-bottom-left-radius: 14px;
+    border-bottom-right-radius: 14px;
     color: #00d2ff;
     font-size: 11px;
-    font-weight: 600;
-    padding: 2px 14px;
+    font-weight: 700;
+    padding: 3px 16px;
 }
 
 QPushButton#topPullTab:hover {
-    background-color: rgba(0, 210, 255, 0.25);
+    background-color: rgba(0, 210, 255, 0.22);
     color: #ffffff;
     border-color: #00f29b;
 }
 
 QPushButton#pinOverlayBtn, QPushButton#menuToggleBtn {
-    background-color: #161c2d;
-    border: 1px solid #21293e;
-    border-radius: 7px;
+    background-color: rgba(255, 255, 255, 0.05);
+    border: none;
+    border-radius: 12px;
     color: #cbd5e1;
     font-size: 11px;
-    font-weight: 500;
-    padding: 4px 10px;
-    min-height: 22px;
+    font-weight: 600;
+    padding: 4px 11px;
+    min-height: 24px;
 }
 
 QPushButton#pinOverlayBtn:hover, QPushButton#menuToggleBtn:hover {
-    background-color: #21293e;
-    color: #00d2ff;
-    border-color: #00d2ff;
+    background-color: rgba(0, 210, 255, 0.16);
+    color: #ffffff;
 }
 
 QPushButton#pinOverlayBtn:checked {
-    background-color: rgba(0, 210, 255, 0.18);
-    border: 1px solid #00d2ff;
+    background-color: rgba(0, 210, 255, 0.22);
     color: #00d2ff;
 }
 
@@ -133,7 +131,7 @@ QPushButton#pinOverlayBtn:checked {
 
 QLabel#brandIconBox {
     background: transparent;
-    border-radius: 6px;
+    border-radius: 8px;
     min-width: 24px;
     max-width: 24px;
     min-height: 24px;
@@ -142,25 +140,25 @@ QLabel#brandIconBox {
 
 QLabel#brandText {
     color: #ffffff;
-    font-size: 14px;
-    font-weight: 700;
-    letter-spacing: 0.5px;
+    font-size: 14.5px;
+    font-weight: 800;
+    letter-spacing: -0.2px;
 }
 
 QLabel#proBadge {
-    background-color: rgba(0, 210, 255, 0.12);
-    border: 1px solid rgba(0, 210, 255, 0.35);
+    background-color: rgba(0, 210, 255, 0.14);
+    border: none;
     color: #00d2ff;
-    font-size: 10px;
-    font-weight: 700;
-    border-radius: 4px;
-    padding: 1px 6px;
+    font-size: 9.5px;
+    font-weight: 800;
+    border-radius: 9px;
+    padding: 2px 7px;
     margin-left: 2px;
 }
 
 QFrame#deviceChip {
-    background-color: #101522;
-    border: 1px solid #21293e;
+    background-color: rgba(15, 23, 42, 0.78);
+    border: 1px solid rgba(148, 163, 184, 0.14);
     border-radius: 14px;
     padding: 2px 10px;
 }
@@ -168,79 +166,79 @@ QFrame#deviceChip {
 QLabel#deviceChipText {
     color: #f1f5f9;
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 700;
 }
 
 QLabel#deviceChipMeta {
-    color: #64748b;
+    color: #94a3b8;
     font-size: 10px;
-    padding-left: 4px;
-    border-left: 1px solid #21293e;
+    padding-left: 6px;
+    border-left: 1px solid rgba(148, 163, 184, 0.18);
 }
 
 QLabel#deviceChipBadge {
-    background-color: rgba(0, 242, 155, 0.12);
-    border: 1px solid rgba(0, 242, 155, 0.3);
+    background-color: rgba(0, 242, 155, 0.15);
+    border: none;
     color: #00f29b;
-    font-size: 9px;
-    font-weight: 700;
-    border-radius: 3px;
-    padding: 0 4px;
+    font-size: 9.5px;
+    font-weight: 800;
+    border-radius: 8px;
+    padding: 1px 6px;
 }
 
 QLabel#telemetryBadgeCyan {
-    background-color: #101522;
-    border: 1px solid #161c2d;
-    border-radius: 5px;
-    color: #00d2ff;
+    background-color: rgba(0, 210, 255, 0.10);
+    border: none;
+    border-radius: 11px;
+    color: #38bdf8;
     font-size: 11px;
-    font-weight: 600;
-    padding: 2px 8px;
+    font-weight: 700;
+    padding: 3px 10px;
     font-family: 'JetBrains Mono', 'Consolas', monospace;
 }
 
 QLabel#telemetryBadgeGreen {
-    background-color: rgba(0, 242, 155, 0.1);
-    border: 1px solid rgba(0, 242, 155, 0.3);
-    border-radius: 5px;
+    background-color: rgba(0, 242, 155, 0.12);
+    border: none;
+    border-radius: 11px;
     color: #00f29b;
     font-size: 11px;
     font-weight: 700;
-    padding: 2px 8px;
+    padding: 3px 10px;
     font-family: 'JetBrains Mono', 'Consolas', monospace;
 }
 
 QLabel#telemetryBadgeMuted {
-    background-color: #101522;
-    border: 1px solid #161c2d;
-    border-radius: 5px;
-    color: #94a3b8;
+    background-color: rgba(148, 163, 184, 0.10);
+    border: none;
+    border-radius: 11px;
+    color: #cbd5e1;
     font-size: 11px;
-    padding: 2px 8px;
+    font-weight: 600;
+    padding: 3px 10px;
 }
 
 QPushButton.headerActionBtn {
     background-color: transparent;
-    border: 1px solid transparent;
-    border-radius: 6px;
+    border: none;
+    border-radius: 12px;
     color: #cbd5e1;
-    font-size: 12px;
-    font-weight: 500;
-    padding: 5px 10px;
-    min-height: 22px;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 5px 11px;
+    min-height: 24px;
 }
 
 QPushButton.headerActionBtn:hover {
-    background-color: #161c2d;
-    border: 1px solid #21293e;
+    background-color: rgba(255, 255, 255, 0.08);
     color: #ffffff;
 }
 
 QPushButton.headerActionBtn:pressed {
-    background-color: #101522;
+    background-color: rgba(0, 210, 255, 0.16);
 }
 
-/* --- Quick Actions Strip --- */
+/* --- Quick Actions Strip (Fluid Capsule Track, No Boxy Grid) --- */
 QFrame#quickActionStrip {
     background-color: transparent;
     border-bottom: none;
@@ -251,78 +249,79 @@ QFrame#quickActionStrip {
 
 QLabel#stripKicker {
     color: #64748b;
-    font-size: 10px;
-    font-weight: 700;
-    letter-spacing: 1px;
+    font-size: 9.5px;
+    font-weight: 800;
+    letter-spacing: 0.8px;
+    padding-right: 2px;
 }
 
 QPushButton.stripBtn {
-    background-color: #161c2d;
-    border: 1px solid #21293e;
-    border-radius: 6px;
+    background-color: rgba(255, 255, 255, 0.04);
+    border: none;
+    border-radius: 12px;
     color: #cbd5e1;
     font-size: 11px;
-    font-weight: 500;
-    padding: 3px 6px;
-    min-height: 22px;
+    font-weight: 600;
+    padding: 4px 10px;
+    min-height: 24px;
 }
 
 QPushButton.stripBtn:hover {
-    background-color: #21293e;
-    border-color: #334155;
+    background-color: rgba(255, 255, 255, 0.11);
     color: #ffffff;
 }
 
 QPushButton.stripBtn:pressed {
-    background-color: #101522;
-    border-color: #00d2ff;
+    background-color: rgba(0, 210, 255, 0.18);
+    color: #ffffff;
 }
 
 QPushButton.stripBtn:checked {
-    background-color: rgba(0, 210, 255, 0.18);
-    border: 1px solid #00d2ff;
-    color: #00d2ff;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 rgba(2, 132, 199, 0.45), stop:1 rgba(0, 180, 216, 0.45));
+    color: #38bdf8;
 }
 
 QPushButton#navBackBtn {
     color: #38bdf8;
-    font-weight: 600;
+    font-weight: 700;
 }
 QPushButton#navHomeBtn {
     color: #34d399;
-    font-weight: 600;
+    font-weight: 700;
 }
 QPushButton#navRecentBtn {
     color: #fbbf24;
-    font-weight: 600;
+    font-weight: 700;
 }
 QPushButton#ctrlPowerBtn {
-    color: #f43f5e;
+    color: #fb7185;
+    font-weight: 700;
 }
 QPushButton#ctrlAudioBtn[active="true"] {
-    background-color: rgba(0, 242, 155, 0.12);
-    border: 1px solid rgba(0, 242, 155, 0.4);
+    background-color: rgba(0, 242, 155, 0.14);
+    border: none;
     color: #00f29b;
+    font-weight: 700;
 }
 
 QFrame.vDivider {
-    background-color: #161c2d;
+    background-color: rgba(148, 163, 184, 0.14);
     min-width: 1px;
     max-width: 1px;
-    min-height: 20px;
-    max-height: 20px;
+    min-height: 18px;
+    max-height: 18px;
     margin: 0 6px;
 }
 
 /* --- Workspace & Viewport --- */
 QWidget#workspaceViewport {
-    background-color: #07090e;
+    background-color: #070B12;
 }
 
 QFrame#floatingToolbox, QFrame#rightFloatingToolbox {
-    background-color: rgba(16, 21, 34, 0.92);
-    border: 1px solid rgba(0, 210, 255, 0.25);
-    border-radius: 16px;
+    background-color: rgba(11, 17, 30, 0.88);
+    border: 1px solid rgba(56, 189, 248, 0.18);
+    border-radius: 22px;
     padding: 6px;
     min-width: 44px;
     max-width: 44px;
@@ -367,8 +366,8 @@ QSlider#rightVolSlider::handle:vertical:hover {
 
 QPushButton.toolIconBtn {
     background-color: transparent;
-    border: 1px solid transparent;
-    border-radius: 9px;
+    border: none;
+    border-radius: 16px;
     color: #94a3b8;
     min-width: 32px;
     max-width: 32px;
@@ -378,13 +377,12 @@ QPushButton.toolIconBtn {
 }
 
 QPushButton.toolIconBtn:hover {
-    background-color: #21293e;
+    background-color: rgba(56, 189, 248, 0.16);
     color: #00d2ff;
-    border-color: #334155;
 }
 
 QPushButton.toolIconBtn:pressed {
-    background-color: #101522;
+    background-color: rgba(0, 210, 255, 0.25);
 }
 
 QPushButton#recordToolBtn {
@@ -531,6 +529,15 @@ QLabel#fps_badge[state="idle"] {
     background-color: #101522;
     border: 1px solid #21293e;
     color: #64748b;
+}
+
+QMessageBox {
+    background-color: #161b22;
+    color: #e6edf3;
+}
+QMessageBox QLabel {
+    color: #e6edf3;
+    font-size: 13px;
 }
 """
 
@@ -703,6 +710,12 @@ class WorkspaceOverlayContainer(QWidget if PYSIDE_AVAILABLE else object):
         self.top_pull_tab.setVisible(True)
         self.top_overlay.setVisible(False)
 
+        self.fullscreen_exit_btn = QPushButton("✕ Keluar Full (F11)", self)
+        self.fullscreen_exit_btn.setObjectName("fullscreenExitBtn")
+        self.fullscreen_exit_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.fullscreen_exit_btn.setToolTip("Keluar dari Mode Layar Penuh (F11 / Esc)")
+        self.fullscreen_exit_btn.setVisible(False)
+
         if self.bottom_overlay:
             self.bottom_overlay.setParent(self)
             self.bottom_pull_tab = QPushButton("▲ Status Overlay (F9)", self)
@@ -798,19 +811,33 @@ class WorkspaceOverlayContainer(QWidget if PYSIDE_AVAILABLE else object):
 
         # 2. Top overlay menu
         top_h = max(84, self.top_overlay.sizeHint().height())
+        is_fs = bool(getattr(self.video_widget, "fullscreen_mode", False))
         if self._top_overlay_visible:
             self.top_overlay.setGeometry(0, 0, w, top_h)
             self.top_overlay.setVisible(True)
             if self.top_pull_tab:
                 self.top_pull_tab.setVisible(False)
+            if getattr(self, "fullscreen_exit_btn", None):
+                self.fullscreen_exit_btn.setVisible(False)
         else:
             self.top_overlay.setGeometry(0, -top_h, w, top_h)
             self.top_overlay.setVisible(False)
             if self.top_pull_tab:
                 tab_w = 200
                 tab_h = 24
-                self.top_pull_tab.setGeometry((w - tab_w) // 2, 0, tab_w, tab_h)
-                self.top_pull_tab.setVisible(True)
+                if is_fs and getattr(self, "fullscreen_exit_btn", None):
+                    exit_w = 136
+                    total_w = tab_w + 8 + exit_w
+                    start_x = (w - total_w) // 2
+                    self.top_pull_tab.setGeometry(start_x, 0, tab_w, tab_h)
+                    self.top_pull_tab.setVisible(True)
+                    self.fullscreen_exit_btn.setGeometry(start_x + tab_w + 8, 1, exit_w, tab_h - 1)
+                    self.fullscreen_exit_btn.setVisible(True)
+                else:
+                    self.top_pull_tab.setGeometry((w - tab_w) // 2, 0, tab_w, tab_h)
+                    self.top_pull_tab.setVisible(True)
+                    if getattr(self, "fullscreen_exit_btn", None):
+                        self.fullscreen_exit_btn.setVisible(False)
 
         # 3. Floating toolbox on the left
         tb_size = self.floating_toolbox.sizeHint()
@@ -890,6 +917,8 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
                  max_reconnect_attempts: int = 0,
                  serial: Optional[str] = None,
                  adb: Optional[Any] = None,
+                 on_switch_to_remote_pc: Optional[Callable[[], None]] = None,
+                 embedded_in_workspace: bool = False,
                  parent=None):
         if not PYSIDE_AVAILABLE:
             raise RuntimeError("PySide6 is required for MainWindow")
@@ -902,6 +931,8 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         self.audio_handshake = audio_handshake
         self.serial = serial
         self.adb = adb
+        self.on_switch_to_remote_pc = on_switch_to_remote_pc
+        self._embedded_in_workspace = embedded_in_workspace
         self.audio_thread = None
         self.audio_player = None
         self.decoder = H264Decoder()
@@ -911,7 +942,11 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         self.device_probe_callback = device_probe_callback
         self.max_reconnect_attempts = max_reconnect_attempts
         self.settings_manager = SettingsManager()
+        self.audio_port = getattr(audio_reader, 'port', None)
         self._audio_expected = audio_reader is not None
+        self._audio_output_mode = "only_phone" if self.settings_manager.current.audio_muted else (
+            "both" if self.settings_manager.current.audio_dup else "only_laptop"
+        )
         self._reconnecting = False
         self._stream_dead = False
         self._closing = False
@@ -933,7 +968,10 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         self.dual_screen_failed.connect(self._on_dual_screen_failed)
 
         self.setStyleSheet(STITCH_THEME_STYLE)
-        self.setWindowTitle(f"MirrorDroid Ultra — {handshake.device_name}")
+        if self._embedded_in_workspace:
+            self.setWindowFlags(Qt.WindowType.Widget)
+        else:
+            self.setWindowTitle(f"MirrorDroid Ultra · {handshake.device_name}")
         self.setMinimumSize(720, 520)
 
         screen_geo = QApplication.primaryScreen().availableGeometry() if QApplication.primaryScreen() else None
@@ -947,8 +985,9 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
             initial_w = min(1280, max(720, screen_w - 120))
             initial_h = min(780, max(520, screen_h - 100))
 
-        if self.settings_manager.current.always_on_top:
+        if self.settings_manager.current.always_on_top and not self._embedded_in_workspace:
             self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
+        self._was_maximized_before_fullscreen = False
         saved_geom = self.settings_manager.current.window_geometry
         if saved_geom:
             self.restoreGeometry(QByteArray(saved_geom))
@@ -981,12 +1020,14 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         # Telemetry update timer (1 second interval)
         self.telemetry_timer = QTimer(self)
         self.telemetry_timer.timeout.connect(self._update_telemetry)
+        self.setAcceptDrops(True)
         self.telemetry_timer.start(1000)
 
     def _init_ui(self):
         """Constructs the complete Stitch-compliant application interface with Overlay Architecture."""
         # 1. Base Video Widget
         self.video_widget = VideoWidget()
+        self.video_widget.setAcceptDrops(True)
         self.video_widget.set_device_dimensions(self.handshake.width, self.handshake.height)
         s = self.settings_manager.current
         self.video_widget.settings_manager = self.settings_manager
@@ -999,12 +1040,15 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         self.video_widget.joystick_repositioned.connect(self._on_joystick_repositioned)
         self.video_widget.keymapper_mode_changed.connect(self._on_keymapper_mode_changed)
         self.video_widget.keymap_saved.connect(self._on_keymap_saved)
+        self.video_widget.fullscreen_toggle_requested.connect(self._toggle_fullscreen)
         if self.controller:
             self.video_widget.control_manager = self.controller
             if hasattr(self.controller, 'device_rotated_signal'):
                 self.controller.device_rotated_signal.connect(self._on_device_rotated)
             if hasattr(self.controller, 'clipboard_received_signal'):
                 self.controller.clipboard_received_signal.connect(self._on_clipboard_synced)
+            if hasattr(self.controller, 'screen_power_state_signal'):
+                self.controller.screen_power_state_signal.connect(self._on_device_screen_power_state)
         self.video_widget.dimension_changed.connect(self._on_dimension_changed)
 
         # 2. Top Overlay Menu (Acrylic Glass HUD grouping Header + Quick Actions)
@@ -1040,6 +1084,8 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
             self.status_bar,
             right_floating_toolbox=self.right_floating_toolbox,
         )
+        if getattr(self.overlay_container, "fullscreen_exit_btn", None):
+            self.overlay_container.fullscreen_exit_btn.clicked.connect(self._toggle_fullscreen)
         self.setCentralWidget(self.overlay_container)
 
         self._setup_shortcuts()
@@ -1135,6 +1181,42 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
 
         h_layout.addStretch(1)
 
+        # Mode Switcher positioned inside header right-side action zone (replaces redundant outer bar)
+        mode_wrap = QFrame()
+        mode_wrap.setStyleSheet(
+            "QFrame { background: rgba(9, 14, 25, 0.90); border: 1px solid rgba(56, 189, 248, 0.20); border-radius: 12px; }"
+        )
+        mw_layout = QHBoxLayout(mode_wrap)
+        mw_layout.setContentsMargins(3, 3, 3, 3)
+        mw_layout.setSpacing(4)
+
+        self.screen_hp_btn = QPushButton("● Screen HP")
+        self.screen_hp_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.screen_hp_btn.setCheckable(True)
+        self.screen_hp_btn.setChecked(True)
+        self.screen_hp_btn.setToolTip("Mode aktif saat ini: Tampilan Layar HP")
+        self.screen_hp_btn.setStyleSheet(
+            "QPushButton { background: transparent; color: #94A3B8; border: none; border-radius: 9px; padding: 4px 11px; font-size: 11px; font-weight: 700; }"
+            "QPushButton:checked { background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #0284C7, stop:1 #00B4D8); color: #FFFFFF; }"
+            "QPushButton:hover:!checked { background: rgba(255,255,255,0.08); color: #FFFFFF; }"
+        )
+        self.screen_hp_btn.clicked.connect(lambda: self.screen_hp_btn.setChecked(True))
+
+        self.screen_laptop_btn = QPushButton("◈ Screen Laptop")
+        self.screen_laptop_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.screen_laptop_btn.setCheckable(True)
+        self.screen_laptop_btn.setChecked(False)
+        self.screen_laptop_btn.setToolTip("Beralih ke Menu Screen Laptop (Remote PC) di jendela yang sama")
+        self.screen_laptop_btn.setStyleSheet(
+            "QPushButton { background: transparent; color: #94A3B8; border: none; border-radius: 9px; padding: 4px 11px; font-size: 11px; font-weight: 700; }"
+            "QPushButton:hover { background: rgba(255,255,255,0.10); color: #FFFFFF; }"
+        )
+        self.screen_laptop_btn.clicked.connect(self._on_switch_to_laptop_clicked)
+
+        mw_layout.addWidget(self.screen_hp_btn)
+        mw_layout.addWidget(self.screen_laptop_btn)
+        h_layout.addWidget(mode_wrap)
+
         # Right Header Actions
         dev_btn = QPushButton("🗂 Devices")
         dev_btn.setProperty("class", "headerActionBtn")
@@ -1221,19 +1303,20 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         vol_up_btn.clicked.connect(self._on_vol_up_clicked)
         s_layout.addWidget(vol_up_btn)
 
-        self.mute_btn = QPushButton("🎧 Audio")
+        self.mute_btn = QPushButton("🎧 Only Laptop ▾")
         self.mute_btn.setObjectName("ctrlAudioBtn")
         self.mute_btn.setProperty("class", "stripBtn")
         self.mute_btn.setProperty("active", "true")
-        self.mute_btn.setToolTip("Klik: Toggle Mute / Aktifkan | Klik Kanan: Opsi Audio Lengkap")
-        self.mute_btn.clicked.connect(self._toggle_audio_mute)
+        self.mute_btn.setToolTip("Klik / Klik Kanan: Opsi Audio & Mute (Only Laptop / Only Phone / Keduanya)")
+        self.mute_btn.clicked.connect(self._open_audio_menu_from_button)
         self.mute_btn.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.mute_btn.customContextMenuRequested.connect(self._show_audio_context_menu)
         s_layout.addWidget(self.mute_btn)
 
         self.screen_off_btn = QPushButton("🌙 Layar Off")
         self.screen_off_btn.setProperty("class", "stripBtn")
-        self.screen_off_btn.setToolTip("Matikan Layar Ponsel saat Mirroring")
+        self.screen_off_btn.setCheckable(True)
+        self.screen_off_btn.setToolTip("Matikan LCD Fisik Ponsel saat Mirroring")
         self.screen_off_btn.clicked.connect(self._toggle_screen_power)
         s_layout.addWidget(self.screen_off_btn)
 
@@ -1283,7 +1366,8 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         self.fullscreen_btn = QPushButton("⛶ Full")
         self.fullscreen_btn.setObjectName("stripFullscreenBtn")
         self.fullscreen_btn.setProperty("class", "stripBtn")
-        self.fullscreen_btn.setToolTip("Layar Penuh (F11)")
+        self.fullscreen_btn.setCheckable(True)
+        self.fullscreen_btn.setToolTip("Layar Penuh (F11 / Esc)")
         self.fullscreen_btn.clicked.connect(self._toggle_fullscreen)
         s_layout.addWidget(self.fullscreen_btn)
 
@@ -1423,11 +1507,12 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         tb_col.addWidget(rot_btn)
 
         # Tool 5: Screen Off / Sleep
-        off_btn = QPushButton("🌙")
-        off_btn.setProperty("class", "toolIconBtn")
-        off_btn.setToolTip("Screen Off (Turns off phone display to save power)")
-        off_btn.clicked.connect(self._toggle_screen_power)
-        tb_col.addWidget(off_btn)
+        self.right_screen_off_btn = QPushButton("🌙")
+        self.right_screen_off_btn.setProperty("class", "toolIconBtn")
+        self.right_screen_off_btn.setCheckable(True)
+        self.right_screen_off_btn.setToolTip("Matikan / Nyalakan LCD Fisik Ponsel")
+        self.right_screen_off_btn.clicked.connect(self._toggle_screen_power)
+        tb_col.addWidget(self.right_screen_off_btn)
 
         # Tool 6: Power Key
         pwr_btn = QPushButton("⚡")
@@ -1543,6 +1628,7 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         for seq, slot in shortcuts:
             act = QAction(self)
             act.setShortcut(QKeySequence(seq))
+            act.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
             act.triggered.connect(slot)
             self.addAction(act)
 
@@ -1628,6 +1714,60 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
                 finally:
                     self._recorder = None
 
+    def dragEnterEvent(self, event):
+        """Accept file drag events for drag-and-drop APK installation or file pushing."""
+        if event.mimeData() and event.mimeData().hasUrls():
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event):
+        if event.mimeData() and event.mimeData().hasUrls():
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dropEvent(self, event):
+        """Handles dropped files: installs APKs or pushes media/documents to phone storage."""
+        if not event.mimeData() or not event.mimeData().hasUrls():
+            event.ignore()
+            return
+        event.acceptProposedAction()
+        urls = event.mimeData().urls()
+        file_paths = [u.toLocalFile() for u in urls if u.isLocalFile() and os.path.isfile(u.toLocalFile())]
+        if not file_paths:
+            return
+        if not self.adb or not self.serial:
+            QMessageBox.warning(self, "No Device", "No ADB device connected to receive dropped files.")
+            return
+
+        def _handle_dropped_files():
+            for fpath in file_paths:
+                fname = os.path.basename(fpath)
+                ext = os.path.splitext(fname)[1].lower()
+                if ext == ".apk":
+                    QTimer.singleShot(0, lambda fn=fname: self.status_bar.showMessage(f"📦 Menginstal APK: {fn}...", 0))
+                    try:
+                        res = self.adb._run_adb(["-s", self.serial, "install", "-r", fpath], timeout=120)
+                        msg = f"✅ Berhasil menginstal {fname}!" if "Success" in res else f"Install output: {res[:60]}"
+                        QTimer.singleShot(0, lambda m=msg: self.status_bar.showMessage(m, 6000))
+                    except Exception as err:
+                        QTimer.singleShot(0, lambda fn=fname, e=err: self.status_bar.showMessage(f"❌ Gagal instal {fn}: {e}", 6000))
+                else:
+                    target_dir = "/sdcard/Download/"
+                    QTimer.singleShot(0, lambda fn=fname: self.status_bar.showMessage(f"📤 Mengirim {fn} ke {target_dir}...", 0))
+                    try:
+                        self.adb.push_file(self.serial, fpath, target_dir + fname)
+                        try:
+                            self.adb.shell(self.serial, f"am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file://{target_dir}{fname}")
+                        except Exception:
+                            pass
+                        QTimer.singleShot(0, lambda fn=fname: self.status_bar.showMessage(f"✅ Berhasil mengirim {fn} ke HP!", 6000))
+                    except Exception as err:
+                        QTimer.singleShot(0, lambda fn=fname, e=err: self.status_bar.showMessage(f"❌ Gagal kirim {fn}: {e}", 6000))
+
+        threading.Thread(target=_handle_dropped_files, daemon=True).start()
+
     def _install_apk(self):
         """Opens file dialog to select and install an APK via ADB."""
         path, _ = QFileDialog.getOpenFileName(self, "Install APK / Push File to Device", "", "Android Package (*.apk);;All Files (*.*)")
@@ -1641,9 +1781,9 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
             try:
                 res = self.adb._run_adb(["-s", self.serial, "install", "-r", path], timeout=60)
                 msg = f"Installed {os.path.basename(path)} successfully!" if "Success" in res else f"Install output: {res[:50]}"
-                QTimer.singleShot(0, lambda: self.status_bar.showMessage(msg, 5000))
+                QTimer.singleShot(0, lambda m=msg: self.status_bar.showMessage(m, 5000))
             except Exception as e:
-                QTimer.singleShot(0, lambda: self.status_bar.showMessage(f"Install failed: {e}", 5000))
+                QTimer.singleShot(0, lambda err=e: self.status_bar.showMessage(f"Install failed: {err}", 5000))
         threading.Thread(target=_worker, daemon=True).start()
 
     def _expand_notifications(self):
@@ -1797,8 +1937,12 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
                         pass
                 if old_serial and self.adb and old_serial != new_serial:
                     try:
-                        self.adb.kill_server(old_serial)
+                        # Only remove socket forwards for the retired transport.
+                        # Do NOT kill the server process here because if old_serial (e.g. Wi-Fi)
+                        # and new_serial (e.g. USB) are the same physical phone, killing it
+                        # asynchronously here would destroy the newly starting session.
                         self.adb.remove_all_forwards(old_serial)
+                        self.adb.stop_local_shell(old_serial)
                     except Exception:
                         pass
             except Exception:
@@ -2108,19 +2252,138 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         except Exception as e:
             logger.warning(f"Failed to initialize audio pipeline: {e}")
 
+    def _open_audio_menu_from_button(self):
+        if hasattr(self, 'mute_btn'):
+            self._show_audio_context_menu(QPoint(0, self.mute_btn.height()))
+
+    def _sync_audio_mute_button(self):
+        if not hasattr(self, 'mute_btn'):
+            return
+        mode = getattr(self, '_audio_output_mode', 'only_laptop')
+        is_running = bool(self.audio_player and self.audio_thread and self.audio_thread.isRunning())
+        is_muted = self.audio_player.is_muted() if self.audio_player else getattr(self.settings_manager.current, 'audio_muted', False)
+        is_streaming = bool(self.audio_thread and getattr(self.audio_thread, '_first_frame_emitted', False))
+
+        if getattr(self, '_audio_connecting', False):
+            self.mute_btn.setText("⏳ Audio...")
+            self.mute_btn.setProperty("active", "false")
+        elif mode == "only_phone":
+            self.mute_btn.setText("📱 Only Phone ▾")
+            self.mute_btn.setProperty("active", "false")
+        elif not is_running and not self._audio_expected:
+            self.mute_btn.setText("🎧 Audio: Off ▾")
+            self.mute_btn.setProperty("active", "false")
+        elif is_muted or mode == "muted":
+            self.mute_btn.setText("🔇 Audio: Muted ▾")
+            self.mute_btn.setProperty("active", "false")
+        elif is_streaming:
+            lbl = "🔊 Laptop+HP ▾" if (hasattr(self, 'settings_manager') and self.settings_manager.current.audio_dup) else "🎧 Only Laptop ▾"
+            self.mute_btn.setText(lbl)
+            self.mute_btn.setProperty("active", "true")
+        else:
+            self.mute_btn.setText("⏳ Audio...")
+            self.mute_btn.setProperty("active", "false")
+
+        self.mute_btn.style().unpolish(self.mute_btn)
+        self.mute_btn.style().polish(self.mute_btn)
+        self._update_audio_btn_tooltip()
+
+    def _reapply_android_audio_routing(self):
+        """Triggers async session reconnect cleanly when Android --audio-dup flag changed mid-session."""
+        if not self.reconnect_callback or getattr(self, '_reconnecting', False) or getattr(self, '_closing', False):
+            self.status_bar.showMessage("Pengaturan Duplikasi HP disimpan (berlaku setelah reconnect).", 4000)
+            return
+        self._reconnecting = True
+        self.status_bar.showMessage("Mengalihkan rute speaker Android...", 3000)
+        import threading
+        def _worker():
+            try:
+                res = self.reconnect_callback()
+                if self._closing:
+                    if res and len(res) >= 3:
+                        _close_quietly(res[0])
+                        _close_quietly(res[2])
+                    return
+                if res and len(res) >= 3:
+                    new_reader, new_hs, new_ctrl = res[0], res[1], res[2]
+                    self.reconnect_finished.emit(True, new_reader, new_hs, new_ctrl, "")
+                else:
+                    self.reconnect_finished.emit(False, None, None, None, "Reconnect gagal")
+            except Exception as exc:
+                logger.warning(f"Audio routing reconnect skipped: {exc}")
+                if not self._closing:
+                    self.reconnect_finished.emit(False, None, None, None, str(exc))
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _set_audio_output_mode(self, mode: str):
+        """
+        Switches audio output cleanly between:
+          - 'only_laptop': Play on PC speakers, mute phone speakers
+          - 'only_phone': Stop/mute PC capture so phone speakers play natively while laptop is muted
+          - 'both': Play on PC speakers and duplicate to Android speaker (Android 13+)
+        """
+        prev_dup = self.settings_manager.current.audio_dup if hasattr(self, 'settings_manager') else False
+        self._audio_output_mode = mode
+
+        if mode == "only_laptop":
+            if hasattr(self, 'settings_manager'):
+                self.settings_manager.current.audio_enabled = True
+                self.settings_manager.current.audio_muted = False
+                self.settings_manager.current.audio_dup = False
+                self.settings_manager.save()
+            if self.audio_player:
+                self.audio_player.set_muted(False)
+            self._audio_expected = True
+            if prev_dup:
+                self._stop_audio_pipeline()
+                self._reapply_android_audio_routing()
+            elif not self.audio_thread or not self.audio_thread.isRunning():
+                self._start_audio_pipeline_async()
+            self.status_bar.showMessage("🔊 Mode Audio: Only Laptop (HP Mute).", 3500)
+
+        elif mode == "only_phone":
+            if hasattr(self, 'settings_manager'):
+                self.settings_manager.current.audio_muted = True
+                self.settings_manager.save()
+            self._audio_expected = False
+            if self.audio_player:
+                self.audio_player.set_muted(True)
+            # Closing PC audio stream makes Android release REMOTE_SUBMIX immediately so phone speaker plays live
+            self._stop_audio_pipeline()
+            self.status_bar.showMessage("📱 Mode Audio: Only Phone (Laptop Mute — suara hanya di HP).", 4000)
+
+        elif mode == "both":
+            if hasattr(self, 'settings_manager'):
+                self.settings_manager.current.audio_enabled = True
+                self.settings_manager.current.audio_muted = False
+                self.settings_manager.current.audio_dup = True
+                self.settings_manager.save()
+            if self.audio_player:
+                self.audio_player.set_muted(False)
+            self._audio_expected = True
+            if not prev_dup:
+                self._stop_audio_pipeline()
+                self._reapply_android_audio_routing()
+            elif not self.audio_thread or not self.audio_thread.isRunning():
+                self._start_audio_pipeline_async()
+            self.status_bar.showMessage("🔊 Mode Audio: Laptop + HP Aktif (Android 13+).", 3500)
+
+        self._sync_audio_mute_button()
+
     def _toggle_audio_mute(self):
         if self.audio_player and self.audio_thread and self.audio_thread.isRunning():
             is_muted = not self.audio_player.is_muted()
             self.audio_player.set_muted(is_muted)
-            if hasattr(self, 'mute_btn'):
-                is_streaming = getattr(self.audio_thread, '_first_frame_emitted', False)
-                self.mute_btn.setText("🔇 Audio: Muted" if is_muted else ("🎧 Audio: Live" if is_streaming else "⏳ Audio..."))
-                self.mute_btn.setProperty("active", "false" if (is_muted or not is_streaming) else "true")
-                self.mute_btn.style().unpolish(self.mute_btn)
-                self.mute_btn.style().polish(self.mute_btn)
+            if hasattr(self, 'settings_manager'):
+                self.settings_manager.current.audio_muted = is_muted
+                self.settings_manager.save()
+            self._audio_output_mode = "muted" if is_muted else (
+                "both" if getattr(self.settings_manager.current, 'audio_dup', False) else "only_laptop"
+            )
+            self._sync_audio_mute_button()
             self.status_bar.showMessage("Audio muted on PC." if is_muted else "Audio unmuted on PC.", 3000)
             return
-        self._start_audio_pipeline_async()
+        self._set_audio_output_mode("only_laptop")
 
     def _show_audio_context_menu(self, pos):
         if not PYSIDE_AVAILABLE:
@@ -2136,7 +2399,7 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
                 padding: 4px;
             }
             QMenu::item {
-                padding: 6px 14px;
+                padding: 7px 14px;
                 border-radius: 4px;
             }
             QMenu::item:selected {
@@ -2144,23 +2407,31 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
                 color: #00f29b;
             }
         """)
-        action_live = menu.addAction("🎧 Aktifkan Audio (Live)")
-        action_mute = menu.addAction("🔇 Bisukan Audio (Mute)")
-        action_stop = menu.addAction("⏹ Matikan Audio Stream (Off)")
 
-        # Audio Routing Settings (HP Mute vs Duplicate)
-        menu.addSeparator()
-        routing_menu = menu.addMenu("📱 Rute Audio Speaker")
-        action_only_pc = routing_menu.addAction("📴 Hanya di Laptop (HP Mute)")
+        # 1. Primary Output Mode Options (Only Laptop vs Only Phone vs Both)
+        is_running = bool(self.audio_player and self.audio_thread and self.audio_thread.isRunning())
+        is_muted = self.audio_player.is_muted() if self.audio_player else False
+        current_dup = self.settings_manager.current.audio_dup if hasattr(self, 'settings_manager') else False
+        cur_mode = getattr(self, '_audio_output_mode', 'only_laptop')
+
+        action_only_pc = menu.addAction("💻 Only Laptop (Suara di Laptop Saja, HP Mute)")
         action_only_pc.setCheckable(True)
-        action_dup_phone = routing_menu.addAction("🔊 Duplikasi ke Speaker HP (Android 13+)")
+        action_only_phone = menu.addAction("📱 Only Phone (Suara di HP Saja, Laptop Mute)")
+        action_only_phone.setCheckable(True)
+        action_dup_phone = menu.addAction("🔊 Laptop + HP (Duplikasi Speaker Android 13+)")
         action_dup_phone.setCheckable(True)
 
-        current_dup = self.settings_manager.current.audio_dup if hasattr(self, 'settings_manager') else False
-        if not current_dup:
-            action_only_pc.setChecked(True)
-        else:
+        if cur_mode == "only_phone" or (not is_running and not self._audio_expected and is_muted):
+            action_only_phone.setChecked(True)
+        elif current_dup:
             action_dup_phone.setChecked(True)
+        else:
+            action_only_pc.setChecked(True)
+
+        menu.addSeparator()
+        action_live = menu.addAction("🎧 Aktifkan / Unmute Audio Laptop")
+        action_mute = menu.addAction("🔇 Bisukan Audio Laptop (Mute)")
+        action_stop = menu.addAction("⏹ Matikan Audio Stream (Off)")
 
         # Available audio output devices on laptop
         from PySide6.QtMultimedia import QMediaDevices
@@ -2176,9 +2447,6 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
                     dev_action.setChecked(True)
                 dev_action.triggered.connect(lambda checked, d=dev: self._switch_audio_output_device(d))
 
-        is_running = bool(self.audio_player and self.audio_thread and self.audio_thread.isRunning())
-        is_muted = self.audio_player.is_muted() if self.audio_player else False
-
         if is_running and not is_muted:
             action_live.setEnabled(False)
         if is_running and is_muted:
@@ -2188,49 +2456,36 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
             action_stop.setEnabled(False)
 
         chosen = menu.exec(self.mute_btn.mapToGlobal(pos))
-        if chosen == action_live:
+        if chosen == action_only_pc:
+            self._set_audio_output_mode("only_laptop")
+        elif chosen == action_only_phone:
+            self._set_audio_output_mode("only_phone")
+        elif chosen == action_dup_phone:
+            self._set_audio_output_mode("both")
+        elif chosen == action_live:
             if not is_running:
-                self._start_audio_pipeline_async()
+                self._set_audio_output_mode("both" if current_dup else "only_laptop")
             elif self.audio_player:
                 self.audio_player.set_muted(False)
-                if self.audio_thread and getattr(self.audio_thread, '_first_frame_emitted', False):
-                    self.mute_btn.setText("🎧 Audio: Live")
-                    self.mute_btn.setProperty("active", "true")
-                else:
-                    self.mute_btn.setText("⏳ Audio...")
-                    self.mute_btn.setProperty("active", "false")
-                self.mute_btn.style().unpolish(self.mute_btn)
-                self.mute_btn.style().polish(self.mute_btn)
-                self._update_audio_btn_tooltip()
+                if hasattr(self, 'settings_manager'):
+                    self.settings_manager.current.audio_muted = False
+                    self.settings_manager.save()
+                self._audio_output_mode = "both" if current_dup else "only_laptop"
+                self._sync_audio_mute_button()
         elif chosen == action_mute:
             if self.audio_player:
                 self.audio_player.set_muted(True)
-                self.mute_btn.setText("🔇 Audio: Muted")
-                self.mute_btn.setProperty("active", "false")
-                self.mute_btn.style().unpolish(self.mute_btn)
-                self.mute_btn.style().polish(self.mute_btn)
-                self._update_audio_btn_tooltip()
+                if hasattr(self, 'settings_manager'):
+                    self.settings_manager.current.audio_muted = True
+                    self.settings_manager.save()
+                self._audio_output_mode = "muted"
+                self._sync_audio_mute_button()
         elif chosen == action_stop:
             self._audio_expected = False
+            self._audio_output_mode = "off"
             self._stop_audio_pipeline()
-            self.mute_btn.setText("🎧 Audio: Off")
-            self.mute_btn.setProperty("active", "false")
-            self.mute_btn.style().unpolish(self.mute_btn)
-            self.mute_btn.style().polish(self.mute_btn)
+            self._sync_audio_mute_button()
             self.status_bar.showMessage("Audio stream dimatikan.", 3000)
-            self._update_audio_btn_tooltip()
-        elif chosen == action_only_pc:
-            if hasattr(self, 'settings_manager'):
-                self.settings_manager.current.audio_dup = False
-                self.settings_manager.save()
-            self.status_bar.showMessage("Mode Audio: Hanya di Laptop (HP Mute). Audio internal bersih tanpa mic.", 4000)
-            self._update_audio_btn_tooltip()
-        elif chosen == action_dup_phone:
-            if hasattr(self, 'settings_manager'):
-                self.settings_manager.current.audio_dup = True
-                self.settings_manager.save()
-            self.status_bar.showMessage("Mode Audio: Duplikasi ke Speaker HP (Android 13+).", 4000)
-            self._update_audio_btn_tooltip()
 
     def _switch_audio_output_device(self, device):
         if self.audio_player:
@@ -2307,6 +2562,18 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
             if candidate and candidate != "127.0.0.1":
                 target_ip = candidate
 
+        audio_port = getattr(self.audio_reader, 'port', None) or getattr(self, 'audio_port', None)
+        if not audio_port:
+            if not is_wifi and hasattr(self, 'serial') and self.serial:
+                try:
+                    from client.session import allocate_device_ports
+                    _, _, audio_port = allocate_device_ports(self.serial, getattr(self, 'adb', None))
+                except Exception:
+                    audio_port = 27185
+            else:
+                audio_port = 27185
+        self.audio_port = audio_port
+
         hosts = []
         if is_wifi and target_ip and target_ip != "127.0.0.1":
             # For Wi-Fi devices, connect directly to phone LAN IP without falling back to localhost
@@ -2315,8 +2582,8 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
             # For USB devices, ensure ADB forward is actively established before connecting to localhost
             if hasattr(self, 'adb') and self.adb and hasattr(self, 'serial') and self.serial and ":" not in self.serial:
                 try:
-                    self.adb.forward(self.serial, 27185, getattr(self.adb, 'SOCKET_NAME_AUDIO', 'mirrordroid_audio'))
-                    logger.info(f"ADB audio forward established for {self.serial} on 127.0.0.1:27185")
+                    self.adb.forward(self.serial, audio_port, getattr(self.adb, 'SOCKET_NAME_AUDIO', 'mirrordroid_audio'))
+                    logger.info(f"ADB audio forward established for {self.serial} on 127.0.0.1:{audio_port}")
                 except Exception as e:
                     logger.warning(f"Failed to forward audio port over USB ADB: {e}")
                     self._audio_connecting = False
@@ -2330,7 +2597,7 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
                     return
             hosts = ["127.0.0.1"]
 
-        self._audio_worker = AudioConnectWorker(hosts, 27185, timeout=3.5, parent=self)
+        self._audio_worker = AudioConnectWorker(hosts, audio_port, timeout=3.5, parent=self)
         self._audio_worker.connected.connect(self._on_audio_connected)
         self._audio_worker.failed.connect(self._on_audio_failed)
         self._audio_worker.start()
@@ -2397,15 +2664,13 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
     @Slot()
     def _on_audio_stream_started(self):
         if hasattr(self, 'mute_btn') and self.audio_player:
-            is_muted = self.audio_player.is_muted()
-            self.mute_btn.setText("🔇 Audio: Muted" if is_muted else "🎧 Audio: Live")
-            self.mute_btn.setProperty("active", "false" if is_muted else "true")
-            self.mute_btn.style().unpolish(self.mute_btn)
-            self.mute_btn.style().polish(self.mute_btn)
+            self._audio_output_mode = "muted" if self.audio_player.is_muted() else (
+                "both" if (hasattr(self, 'settings_manager') and self.settings_manager.current.audio_dup) else "only_laptop"
+            )
+            self._sync_audio_mute_button()
             dev_name = getattr(self.audio_player, 'device_name', 'Laptop Audio')
             vol = int(self.audio_player.get_volume() * 100)
             self.status_bar.showMessage(f"Audio Live: output ke {dev_name} ({vol}% volume)", 4000)
-            self._update_audio_btn_tooltip()
         else:
             self.status_bar.showMessage("Audio streaming live.", 3000)
 
@@ -2415,11 +2680,7 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         self._stop_audio_pipeline()
         if hasattr(self, 'mute_btn'):
             self.mute_btn.setEnabled(True)
-            self.mute_btn.setText("🎧 Audio: Off")
-            self.mute_btn.setProperty("active", "false")
-            self.mute_btn.style().unpolish(self.mute_btn)
-            self.mute_btn.style().polish(self.mute_btn)
-            self._update_audio_btn_tooltip()
+            self._sync_audio_mute_button()
         self.status_bar.showMessage(f"Audio: {err_msg}", 4000)
 
     @Slot(str)
@@ -2427,11 +2688,7 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         self._audio_connecting = False
         if hasattr(self, 'mute_btn'):
             self.mute_btn.setEnabled(True)
-            self.mute_btn.setText("🎧 Audio: Off")
-            self.mute_btn.setProperty("active", "false")
-            self.mute_btn.style().unpolish(self.mute_btn)
-            self.mute_btn.style().polish(self.mute_btn)
-            self._update_audio_btn_tooltip()
+            self._sync_audio_mute_button()
         self.status_bar.showMessage(f"Audio: Gagal tersambung ke {error}", 4000)
         logger.info(f"Background audio connect failed: {error}")
 
@@ -2500,31 +2757,59 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
             self.fps_badge.style().unpolish(self.fps_badge)
             self.fps_badge.style().polish(self.fps_badge)
 
+    def _top_level_window(self) -> QWidget:
+        win = self.window()
+        return win if (win is not None and win is not self) else self
+
     def _toggle_fullscreen(self):
-        if self.isFullScreen():
-            self.showNormal()
+        host = self._top_level_window()
+        is_fs = bool(
+            host.isFullScreen()
+            or (host.windowState() & Qt.WindowState.WindowFullScreen)
+            or getattr(self.video_widget, "fullscreen_mode", False)
+        )
+        if is_fs:
+            if getattr(self, "_was_maximized_before_fullscreen", False):
+                host.showMaximized()
+            else:
+                host.showNormal()
             self.video_widget.fullscreen_mode = False
             self.overlay_container._top_overlay_pinned = False
             self.overlay_container.hide_top_overlay(force=True)
+            if hasattr(self, 'menu_toggle_btn'):
+                self.menu_toggle_btn.setText("▼ Menu")
             if hasattr(self, 'fullscreen_btn'):
                 self.fullscreen_btn.setText("⛶ Full")
                 self.fullscreen_btn.setChecked(False)
             if hasattr(self, 'pin_overlay_btn'):
                 self.pin_overlay_btn.setText("📌")
                 self.pin_overlay_btn.setChecked(False)
+            if hasattr(host, "_update_top_bar_visibility"):
+                host._update_top_bar_visibility()
+            self.overlay_container.update_overlay_geometry()
             self.status_bar.showMessage("Keluar dari Layar Penuh.", 2500)
         else:
-            self.showFullScreen()
+            self._was_maximized_before_fullscreen = bool(
+                host.isMaximized() or (host.windowState() & Qt.WindowState.WindowMaximized)
+            )
+            if hasattr(host, "top_bar") and host.top_bar is not None:
+                host.top_bar.setVisible(False)
+            host.showFullScreen()
             self.overlay_container.hide_bottom_overlay()
             self.video_widget.fullscreen_mode = True
             self.overlay_container._top_overlay_pinned = False
             self.overlay_container.hide_top_overlay(force=True)
+            if hasattr(self, 'menu_toggle_btn'):
+                self.menu_toggle_btn.setText("▼ Menu")
             if hasattr(self, 'fullscreen_btn'):
                 self.fullscreen_btn.setText("✕ Exit")
                 self.fullscreen_btn.setChecked(True)
             if hasattr(self, 'pin_overlay_btn'):
                 self.pin_overlay_btn.setText("📌")
                 self.pin_overlay_btn.setChecked(False)
+            self.overlay_container.update_overlay_geometry()
+            self.status_bar.showMessage("Mode Layar Penuh aktif (F11 / Esc untuk keluar).", 2500)
+        self.video_widget.setFocus()
 
     def _cycle_scale_mode(self):
         mode = self.video_widget.toggle_scale_mode()
@@ -2565,7 +2850,12 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         self.status_bar.showMessage(f"Overlay Status Bar {status_txt}.", 2500)
 
     def _on_escape_pressed(self):
-        if self.isFullScreen():
+        host = self._top_level_window()
+        if (
+            host.isFullScreen()
+            or (host.windowState() & Qt.WindowState.WindowFullScreen)
+            or getattr(self.video_widget, "fullscreen_mode", False)
+        ):
             self._toggle_fullscreen()
         else:
             self._on_back_clicked()
@@ -2575,19 +2865,24 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         self.video_widget.update()
 
     def _toggle_always_on_top(self, enabled: bool):
-        was_fullscreen = self.isFullScreen()
-        was_maximized = self.isMaximized()
-        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, enabled)
+        host = self._top_level_window()
+        was_fullscreen = bool(
+            host.isFullScreen()
+            or (host.windowState() & Qt.WindowState.WindowFullScreen)
+            or getattr(self.video_widget, "fullscreen_mode", False)
+        )
+        was_maximized = bool(host.isMaximized() or (host.windowState() & Qt.WindowState.WindowMaximized))
+        host.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, enabled)
         if was_fullscreen:
-            self.showFullScreen()
+            host.showFullScreen()
             self.status_bar.hide()
             self.video_widget.fullscreen_mode = True
         elif was_maximized:
-            self.showMaximized()
+            host.showMaximized()
         else:
-            self.show()
-        self.raise_()
-        self.activateWindow()
+            host.show()
+        host.raise_()
+        host.activateWindow()
         self.settings_manager.current.always_on_top = enabled
         self.settings_manager.save()
         self.status_bar.showMessage(
@@ -2688,38 +2983,47 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         if self._closing or not self._reconnecting:
             return
         if connected:
-            self.status_bar.showMessage("Phone connected — restarting stream…", 0)
+            self.status_bar.showMessage("Phone connected - restarting stream...", 0)
             return
-        if self.usb_repair_callback is not None:
+        is_wifi = hasattr(self, 'serial') and self.serial and ":" in str(self.serial)
+        if self.usb_repair_callback is not None and not is_wifi:
             self._usb_fault = True
             self._update_usb_repair_visibility()
-            self.video_widget.show_overlay("USB link lost — re-plug or Repair USB")
-            self.status_bar.showMessage("Phone not visible via ADB — use Repair USB", 0)
+            self.video_widget.show_overlay("USB link lost - re-plug or Repair USB")
+            self.status_bar.showMessage("Phone not visible via ADB - use Repair USB", 0)
         else:
             self._usb_fault = False
             self._update_usb_repair_visibility()
-            self.video_widget.show_overlay("Wi-Fi link lost — reconnecting…")
-            self.status_bar.showMessage("Phone disconnected from Wi-Fi — retrying…", 0)
+            self.video_widget.show_overlay("Wi-Fi link lost - reconnecting...")
+            self.status_bar.showMessage("Phone disconnected from Wi-Fi - retrying...", 0)
 
     def _reconnect_worker(self):
         last_error = "connection lost"
         attempt = 0
+        max_attempts = self.max_reconnect_attempts if self.max_reconnect_attempts > 0 else 5
+        is_wifi = hasattr(self, 'serial') and self.serial and ":" in str(self.serial)
         while not self._closing:
             attempt += 1
-            self.reconnect_status.emit(f"Reconnecting… (attempt {attempt})")
+            if is_wifi:
+                self.reconnect_status.emit(f"Koneksi Wi-Fi terputus - menyambung ulang... (percobaan {attempt}/{max_attempts})")
+            else:
+                self.reconnect_status.emit(f"Reconnecting... (attempt {attempt}/{max_attempts})")
             try:
                 reader, handshake, controller = self.reconnect_callback()
             except Exception as e:
                 last_error = str(e) or e.__class__.__name__
                 lowered = last_error.lower()
-                if "not visible" in lowered or "usb" in lowered or "offline" in lowered:
-                    message = "USB link lost — re-plug or Repair USB" if attempt >= 4 else "USB link lost — retrying…"
+                if not is_wifi and ("not visible" in lowered or "usb" in lowered or "offline" in lowered):
+                    message = "USB link lost - re-plug or Repair USB" if attempt >= 3 else "USB link lost - retrying..."
+                    self.reconnect_status.emit(message)
+                elif is_wifi:
+                    message = f"Koneksi Wi-Fi terputus - mencoba ulang ({attempt}/{max_attempts})..."
                     self.reconnect_status.emit(message)
                 else:
-                    self.reconnect_status.emit(f"Retrying — {last_error} (attempt {attempt})")
-                if self.max_reconnect_attempts and attempt >= self.max_reconnect_attempts:
+                    self.reconnect_status.emit(f"Retrying - {last_error} (attempt {attempt}/{max_attempts})")
+                if attempt >= max_attempts:
                     break
-                delay_end = time.time() + min(1.0 + attempt, 5.0)
+                delay_end = time.time() + min(1.5 + attempt * 1.0, 6.0)
                 while time.time() < delay_end and not self._closing:
                     time.sleep(0.2)
                 continue
@@ -2739,9 +3043,14 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         if not self._reconnecting or self._closing:
             return
         self.status_bar.showMessage(message, 0)
-        if "usb link lost" in message.lower():
+        is_wifi = hasattr(self, 'serial') and self.serial and ":" in str(self.serial)
+        if not is_wifi and "usb link lost" in message.lower():
             self.video_widget.show_overlay(message)
             self._usb_fault = True
+            self._update_usb_repair_visibility()
+        elif is_wifi:
+            self.video_widget.show_overlay(message)
+            self._usb_fault = False
             self._update_usb_repair_visibility()
 
     def _on_reconnect_finished(self, success: bool, reader, handshake, controller, error: str):
@@ -2786,6 +3095,8 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
                 controller.device_rotated_signal.connect(self._on_device_rotated)
             if hasattr(controller, 'clipboard_received_signal'):
                 controller.clipboard_received_signal.connect(self._on_clipboard_synced)
+            if hasattr(controller, 'screen_power_state_signal'):
+                controller.screen_power_state_signal.connect(self._on_device_screen_power_state)
 
         self._device_name = handshake.device_name
         self.device_chip_label.setText(self._device_name)
@@ -2799,6 +3110,17 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         if self._audio_expected or (hasattr(self, 'audio_player') and self.audio_player is not None):
             self._stop_audio_pipeline()
             self._start_audio_pipeline()
+
+        if getattr(self, '_screen_power_off', False):
+            sent = False
+            if self.controller:
+                try:
+                    res = self.controller.set_screen_power_mode(0)
+                    sent = (res is not False)
+                except Exception:
+                    pass
+            if not sent:
+                self._sync_adb_screen_power(0)
 
         self.video_widget.clear_overlay()
         self._usb_fault = False
@@ -2863,41 +3185,75 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
             except Exception as e:
                 logger.error(f"Failed to send rotate: {e}")
 
+    def _sync_screen_off_buttons(self):
+        is_off = bool(getattr(self, "_screen_power_off", False))
+        if hasattr(self, "screen_off_btn") and self.screen_off_btn:
+            self.screen_off_btn.blockSignals(True)
+            self.screen_off_btn.setChecked(is_off)
+            self.screen_off_btn.setText("☀️ Layar On" if is_off else "🌙 Layar Off")
+            self.screen_off_btn.blockSignals(False)
+        if hasattr(self, "right_screen_off_btn") and self.right_screen_off_btn:
+            self.right_screen_off_btn.blockSignals(True)
+            self.right_screen_off_btn.setChecked(is_off)
+            self.right_screen_off_btn.setText("☀️" if is_off else "🌙")
+            self.right_screen_off_btn.blockSignals(False)
+
     def _apply_initial_screen_off(self):
-        if self._closing or self._reconnecting or not self.controller:
+        if self._closing or self._reconnecting:
             return
         self._screen_power_off = True
-        self.controller.set_screen_power_mode(0)
-        self._sync_adb_screen_power(0)
-        if hasattr(self, 'screen_off_btn'):
-            self.screen_off_btn.setText("☀️ Screen On")
-        self.status_bar.showMessage("Cast with Screen Off active (Phone screen is off)", 4000)
+        sent = False
+        if self.controller:
+            try:
+                res = self.controller.set_screen_power_mode(0)
+                sent = (res is not False)
+            except Exception:
+                pass
+        if not sent:
+            self._sync_adb_screen_power(0)
+        self._sync_screen_off_buttons()
+        self.status_bar.showMessage("LCD fisik HP dinonaktifkan (Mirroring tetap aktif).", 4000)
 
     def _sync_adb_screen_power(self, mode: int):
-        """Asynchronously triggers cmd display power-off/power-reset via ADB for Android 12+ redundancy."""
+        """Asynchronously disables or restores the physical phone LCD & backlight via ADB."""
         if hasattr(self, 'adb') and self.adb and hasattr(self, 'serial') and self.serial:
             def _worker():
                 try:
-                    sub = "power-off" if mode == 0 else "power-reset"
-                    self.adb.shell(self.serial, f"cmd display {sub} 0")
+                    cmd = (
+                        f"CLASSPATH=/data/local/tmp/mirrordroid-server.jar "
+                        f"app_process -Djava.class.path=/data/local/tmp/mirrordroid-server.jar "
+                        f"/ com.mirrordroid.Server --set-screen-power {int(mode)} >/dev/null 2>&1 || true"
+                    )
+                    self.adb.shell(self.serial, cmd)
                 except Exception as e:
                     logger.debug(f"ADB screen power notice: {e}")
             threading.Thread(target=_worker, daemon=True).start()
 
+    def _on_device_screen_power_state(self, mode: int):
+        """Syncs desktop UI buttons when physical Power button wakes the phone LCD."""
+        is_off = (mode == 0)
+        self._screen_power_off = is_off
+        self._sync_screen_off_buttons()
+        if not is_off:
+            self.status_bar.showMessage("LCD fisik HP diaktifkan kembali lewat tombol Power.", 3000)
+
     def _toggle_screen_power(self):
-        if not self.controller:
-            return
-        self._screen_power_off = not self._screen_power_off
+        self._screen_power_off = not getattr(self, "_screen_power_off", False)
         mode = 0 if self._screen_power_off else 2
-        self.controller.set_screen_power_mode(mode)
-        self._sync_adb_screen_power(mode)
-        if hasattr(self, 'screen_off_btn'):
-            if self._screen_power_off:
-                self.screen_off_btn.setText("☀️ Screen On")
-                self.status_bar.showMessage("Phone screen turned OFF (Power Saver mode)", 3000)
-            else:
-                self.screen_off_btn.setText("🌙 Screen Off")
-                self.status_bar.showMessage("Phone screen turned ON", 3000)
+        sent = False
+        if self.controller:
+            try:
+                res = self.controller.set_screen_power_mode(mode)
+                sent = (res is not False)
+            except Exception as e:
+                logger.debug(f"Control socket screen power notice: {e}")
+        if not sent:
+            self._sync_adb_screen_power(mode)
+        self._sync_screen_off_buttons()
+        if self._screen_power_off:
+            self.status_bar.showMessage("LCD fisik HP dinonaktifkan (Hemat Daya).", 3000)
+        else:
+            self.status_bar.showMessage("LCD fisik HP diaktifkan kembali.", 3000)
 
     def _toggle_game_mode(self):
         new_state = not self.video_widget.game_mode_enabled
@@ -2969,8 +3325,6 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         s.joystick_y = ry
         self.settings_manager.save(s)
         self.status_bar.showMessage(f"🕹 Letak WASD disimpan: X={int(rx*100)}%, Y={int(ry*100)}%", 2500)
-        self.settings_manager.save(s)
-        self.status_bar.showMessage(f"🕹 Letak WASD disimpan: X={int(rx*100)}%, Y={int(ry*100)}%", 2500)
 
     def _on_device_rotated(self, width: int, height: int):
         logger.info(f"Device rotation notification: {width}x{height}")
@@ -2993,8 +3347,9 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
     def fit_to_phone(self):
         self.video_widget.set_scale_mode("fit")
         if hasattr(self, 'scale_mode_btn'):
-            self.scale_mode_btn.setText("⛶ Mode: Rasio Asli")
-        if not self.isFullScreen() and self.handshake.width > 0 and self.handshake.height > 0:
+            self.scale_mode_btn.setText("⛶ Rasio")
+        host = self._top_level_window()
+        if not host.isFullScreen() and self.handshake.width > 0 and self.handshake.height > 0:
             screen = QApplication.primaryScreen().availableGeometry() if QApplication.primaryScreen() else None
             if screen:
                 dev_w = self.handshake.width
@@ -3003,12 +3358,12 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
                     avail_h = min(screen.height() - 90, 860)
                     content_w = int(avail_h * (dev_w / dev_h))
                     target_w = max(720, content_w + 140)
-                    self.resize(target_w, avail_h)
+                    host.resize(target_w, avail_h)
                 else:
                     avail_w = min(screen.width() - 80, 1280)
                     content_h = int(avail_w * (dev_h / dev_w))
                     target_h = max(520, content_h + 100)
-                    self.resize(avail_w, target_h)
+                    host.resize(avail_w, target_h)
         self.status_bar.showMessage("Mode tampilan diatur ke Rasio Asli (1:1).", 2500)
 
     def _on_clipboard_synced(self, text: str):
@@ -3032,31 +3387,28 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         if self.audio_player:
             self.audio_player.set_volume(settings.audio_volume)
             self.audio_player.set_muted(settings.audio_muted)
-        if hasattr(self, 'mute_btn'):
-            is_streaming = bool(self.audio_thread and getattr(self.audio_thread, '_first_frame_emitted', False))
-            is_connecting = getattr(self, '_audio_connecting', False) or (self.audio_thread and not is_streaming)
-            if not settings.audio_enabled or not self.audio_thread:
-                self.mute_btn.setText("🎧 Audio: Off")
-                self.mute_btn.setProperty("active", "false")
-            elif settings.audio_muted:
-                self.mute_btn.setText("🔇 Audio: Muted")
-                self.mute_btn.setProperty("active", "false")
-            elif is_connecting:
-                self.mute_btn.setText("⏳ Audio...")
-                self.mute_btn.setProperty("active", "false")
-            elif is_streaming:
-                self.mute_btn.setText("🎧 Audio: Live")
-                self.mute_btn.setProperty("active", "true")
-            else:
-                self.mute_btn.setText("🎧 Audio: Off")
-                self.mute_btn.setProperty("active", "false")
-            self.mute_btn.style().unpolish(self.mute_btn)
-            self.mute_btn.style().polish(self.mute_btn)
+        if not settings.audio_enabled:
+            self._audio_output_mode = "only_phone" if settings.audio_muted else "off"
+        elif settings.audio_muted:
+            self._audio_output_mode = "muted"
+        else:
+            self._audio_output_mode = "both" if settings.audio_dup else "only_laptop"
+        self._sync_audio_mute_button()
         self.status_bar.showMessage("Preferences updated and saved.", 3000)
 
+    def _on_switch_to_laptop_clicked(self):
+        if hasattr(self, 'screen_laptop_btn'):
+            self.screen_laptop_btn.setChecked(False)
+        if hasattr(self, 'screen_hp_btn'):
+            self.screen_hp_btn.setChecked(True)
+        self._open_remote_pc()
+
     def _open_remote_pc(self):
+        if callable(self.on_switch_to_remote_pc):
+            self.on_switch_to_remote_pc()
+            return
         from client.ui.remote_dialog import RemotePcDialog
-        dlg = RemotePcDialog(parent=self)
+        dlg = RemotePcDialog(parent=self, auto_start=True)
         dlg.exec()
 
     def _open_help(self):
@@ -3176,5 +3528,5 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
 
         logger.info("MainWindow cleanup complete.")
         super().closeEvent(event)
-        if not remaining:
+        if not remaining and not getattr(self, '_embedded_in_workspace', False):
             QApplication.quit()

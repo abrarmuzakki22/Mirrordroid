@@ -44,11 +44,21 @@ public class Server {
     private static int audioBitRate = 128_000;
     private static boolean audioDup = true; // Duplicate audio: play on PC AND keep playing on device
     private static int audioSource = 0; // 0=internal/auto, 1=mic
+    private static int oneShotScreenPower = -1;
 
     public static void main(String[] args) {
+        parseArgs(args);
+        if (oneShotScreenPower >= 0) {
+            try {
+                Device d = new Device(0);
+                d.setScreenPowerMode(oneShotScreenPower);
+            } catch (Throwable t) {
+                System.err.println("[MirrorDroid] One-shot screen power error: " + t);
+            }
+            return;
+        }
         Device device = null;
         try {
-            parseArgs(args);
             AudioEncoder.prepareSystemContext();
             System.out.println("[MirrorDroid] Server starting...");
             System.out.println("[MirrorDroid] Build.DEVICE=" + Build.DEVICE
@@ -105,8 +115,15 @@ public class Server {
             }
 
             final DualServer finalAudioServerForHook = audioServer;
-            // Shutdown hook to guarantee immediate socket release on process termination
+            final Device finalDeviceForHook = device;
+            // Shutdown hook to guarantee immediate socket, AudioRecord, and screen power release on process termination
             Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                AudioEncoder.releaseActiveRecorder();
+                if (finalDeviceForHook != null && Device.sScreenPowerOffRequested) {
+                    try {
+                        finalDeviceForHook.setScreenPowerMode(2);
+                    } catch (Throwable ignored) {}
+                }
                 videoServer.close();
                 controlServer.close();
                 if (finalAudioServerForHook != null) {
@@ -198,7 +215,7 @@ public class Server {
             e.printStackTrace();
         } finally {
             System.out.println("[MirrorDroid] Server cleaning up...");
-            if (device != null) {
+            if (device != null && Device.sScreenPowerOffRequested) {
                 try {
                     device.setScreenPowerMode(2); // Always restore screen ON on exit
                 } catch (Throwable ignored) {}
@@ -266,12 +283,9 @@ public class Server {
                     audioBitRate = Integer.parseInt(args[++i]);
                     break;
                 case "--audio-source":
+                    // Always enforce internal system audio only (never open device microphone)
                     String srcVal = args[++i];
-                    if ("mic".equalsIgnoreCase(srcVal) || "1".equals(srcVal)) {
-                        audioSource = 1;
-                    } else {
-                        audioSource = 0;
-                    }
+                    audioSource = 0;
                     break;
                 case "--audio-dup":
                     audioDup = true;
@@ -287,6 +301,9 @@ public class Server {
                     break;
                 case "--send-dummy-byte":
                     sendDummyByte = true;
+                    break;
+                case "--set-screen-power":
+                    oneShotScreenPower = Integer.parseInt(args[++i]);
                     break;
                 default:
                     System.err.println("[MirrorDroid] Unknown arg: " + args[i]);

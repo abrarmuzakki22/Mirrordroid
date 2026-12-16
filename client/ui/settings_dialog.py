@@ -237,7 +237,6 @@ class SettingsDialog(QDialog if PYSIDE_AVAILABLE else object):
 
         self.audio_source_combo = QComboBox()
         self.audio_source_combo.addItem("Internal Audio Saja (Video, Musik, Game - Tanpa Mic)", 0)
-        self.audio_source_combo.addItem("Microphone HP (Suara Luar / Suara Anda)", 1)
         audio_layout.addRow("Audio Source:", self.audio_source_combo)
 
         self.audio_dup_cb = QCheckBox("Duplikasi ke Speaker HP (Bila mati: HP Mute, Suara Hanya di Laptop)")
@@ -354,7 +353,8 @@ class SettingsDialog(QDialog if PYSIDE_AVAILABLE else object):
         self.settings.max_size = self.size_combo.currentData()
 
         self.settings.audio_enabled = self.audio_enable_cb.isChecked()
-        self.settings.audio_source = self.audio_source_combo.currentData()
+        audio_src = self.audio_source_combo.currentData()
+        self.settings.audio_source = 0 if audio_src is None else int(audio_src)
         self.settings.audio_dup = self.audio_dup_cb.isChecked()
         self.settings.audio_codec = self.audio_codec_combo.currentData()
         self.settings.audio_bit_rate = self.audio_bitrate_combo.currentData()

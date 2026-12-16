@@ -112,6 +112,19 @@ class AppSettings:
     window_geometry: Optional[bytes] = None  # Saved window geometry
     always_on_top: bool = False        # Keep window above other applications
 
+    # Remote Access (PC -> Phone) persistent per-computer setup & trusted devices
+    remote_device_id: str = ""
+    remote_access_mode: str = "lan"    # "lan" | "quick_global" | "permanent_url" | "cloudflare_token"
+    remote_static_url: str = ""
+    remote_tunnel_token: str = ""
+    remote_pair_key: str = ""
+    trusted_remote_devices_json: str = ""
+    remote_auto_online: bool = True
+    remote_auto_global: bool = True
+    remote_autostart_windows: bool = True
+    auto_approve_same_google: bool = True
+    remote_firebase_url: str = ""
+
 
 class SettingsManager:
     """Manages reading and writing application settings via QSettings with file-backed keymap persistence."""
@@ -129,13 +142,26 @@ class SettingsManager:
             pass
         return os.path.join(base_dir, "custom_keymaps.json")
 
-    def __init__(self):
+    @staticmethod
+    def get_remote_config_file_path() -> str:
+        """Returns persistent JSON path for permanent remote URL & trusted mobile devices."""
+        base_dir = os.path.join(os.getenv("APPDATA") or os.path.expanduser("~"), "MirrorDroid")
+        try:
+            os.makedirs(base_dir, exist_ok=True)
+        except Exception:
+            pass
+        return os.path.join(base_dir, "remote_access_config.json")
+
+    def __init__(self, load_existing: bool = True):
         self._settings = AppSettings()
         if PYSIDE_AVAILABLE:
             self._qsettings = QSettings(self.ORGANIZATION, self.APPLICATION)
-            self.load()
+            if load_existing:
+                self.load()
         else:
             self._qsettings = None
+            if load_existing:
+                self._load_remote_config_disk()
 
     @property
     def current(self) -> AppSettings:
@@ -183,7 +209,8 @@ class SettingsManager:
             self._settings.custom_keymaps_json = raw_keymaps
 
             self._settings.audio_enabled = self._to_bool(self._qsettings.value("audio/audio_enabled", True))
-            self._settings.audio_source = int(self._qsettings.value("audio/audio_source", 0))
+            self._settings.audio_source = 0
+            self._qsettings.setValue("audio/audio_source", 0)
             self._settings.audio_dup = self._to_bool(self._qsettings.value("audio/audio_dup", False))
             self._settings.audio_codec = int(self._qsettings.value("audio/audio_codec", 1))
             self._settings.audio_bit_rate = int(self._qsettings.value("audio/audio_bit_rate", 128_000))
@@ -194,9 +221,6 @@ class SettingsManager:
             self._settings.last_wifi_ip = str(self._qsettings.value("device/last_wifi_ip", ""))
             raw_ips = str(self._qsettings.value("device/known_wifi_ips", ""))
             loaded_ips = [ip.strip() for ip in raw_ips.split(",") if ip.strip()]
-            for default_candidate in ["192.168.1.6:43855", "192.168.1.10:38299"]:
-                if default_candidate not in loaded_ips:
-                    loaded_ips.append(default_candidate)
             if self._settings.last_wifi_ip and self._settings.last_wifi_ip not in loaded_ips:
                 loaded_ips.append(self._settings.last_wifi_ip)
             self._settings.known_wifi_ips = loaded_ips
@@ -209,18 +233,92 @@ class SettingsManager:
                 self._qsettings.value("window/always_on_top", False)
             )
 
+            self._settings.remote_device_id = str(self._qsettings.value("remote/device_id", ""))
+            self._settings.remote_access_mode = str(self._qsettings.value("remote/access_mode", "lan"))
+            self._settings.remote_static_url = str(self._qsettings.value("remote/static_url", ""))
+            self._settings.remote_tunnel_token = str(self._qsettings.value("remote/tunnel_token", ""))
+            self._settings.remote_pair_key = str(self._qsettings.value("remote/pair_key", ""))
+            self._settings.trusted_remote_devices_json = str(self._qsettings.value("remote/trusted_devices_json", ""))
+            self._settings.remote_auto_online = self._to_bool(self._qsettings.value("remote/auto_online", True))
+            if not self._to_bool(self._qsettings.value("remote/global_default_migrated_v2", False)):
+                self._settings.remote_auto_global = True
+                self._qsettings.setValue("remote/auto_global", True)
+                self._qsettings.setValue("remote/global_default_migrated_v2", True)
+            else:
+                self._settings.remote_auto_global = self._to_bool(self._qsettings.value("remote/auto_global", True))
+            self._settings.remote_autostart_windows = self._to_bool(self._qsettings.value("remote/autostart_windows", True))
+            self._settings.auto_approve_same_google = self._to_bool(self._qsettings.value("remote/auto_approve_same_google", True))
+            if not self._settings.remote_pair_key or not self._settings.trusted_remote_devices_json:
+                self._load_remote_config_disk()
+
         except Exception as e:
             logger.warning(f"Error loading settings: {e}. Using defaults.")
 
         return self._settings
 
-    def save(self, settings: Optional[AppSettings] = None):
-        """Saves current settings to QSettings and syncs keymaps to disk."""
-        if not self._qsettings:
-            return
+    def _load_remote_config_disk(self):
+        """Loads remote permanent setup and trusted devices from JSON disk fallback."""
+        try:
+            cfg_path = self.get_remote_config_file_path()
+            if os.path.exists(cfg_path):
+                with open(cfg_path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                if isinstance(data, dict):
+                    self._settings.remote_device_id = self._settings.remote_device_id or data.get("remote_device_id", "")
+                    if not self._settings.remote_static_url and data.get("remote_static_url"):
+                        self._settings.remote_static_url = data.get("remote_static_url", "")
+                    if self._settings.remote_access_mode == "lan" and data.get("remote_access_mode"):
+                        self._settings.remote_access_mode = data.get("remote_access_mode", "lan")
+                    self._settings.remote_tunnel_token = self._settings.remote_tunnel_token or data.get("remote_tunnel_token", "")
+                    self._settings.remote_pair_key = self._settings.remote_pair_key or data.get("remote_pair_key", "")
+                    if not self._settings.trusted_remote_devices_json and "trusted_devices" in data:
+                        self._settings.trusted_remote_devices_json = json.dumps(data.get("trusted_devices", {}))
+                    if "remote_auto_online" in data:
+                        self._settings.remote_auto_online = self._to_bool(data.get("remote_auto_online"))
+                    if "remote_auto_global" in data and data.get("global_default_v2"):
+                        self._settings.remote_auto_global = self._to_bool(data.get("remote_auto_global"))
+                    elif not data.get("global_default_v2"):
+                        self._settings.remote_auto_global = True
+                    if "remote_autostart_windows" in data:
+                        self._settings.remote_autostart_windows = self._to_bool(data.get("remote_autostart_windows"))
+                    if "auto_approve_same_google" in data:
+                        self._settings.auto_approve_same_google = self._to_bool(data.get("auto_approve_same_google"))
+                    if "remote_firebase_url" in data:
+                        self._settings.remote_firebase_url = data.get("remote_firebase_url", "")
+        except Exception as e:
+            logger.debug(f"Could not read remote_access_config.json: {e}")
 
+    def _save_remote_config_disk(self):
+        """Mirrors permanent remote setup and trusted devices to JSON file on disk."""
+        try:
+            trusted_dict = self.get_trusted_remote_devices()
+            payload = {
+                "remote_device_id": self._settings.remote_device_id,
+                "remote_access_mode": self._settings.remote_access_mode,
+                "remote_static_url": self._settings.remote_static_url,
+                "remote_tunnel_token": self._settings.remote_tunnel_token,
+                "remote_pair_key": self._settings.remote_pair_key,
+                "trusted_devices": trusted_dict,
+                "remote_auto_online": self._settings.remote_auto_online,
+                "remote_auto_global": self._settings.remote_auto_global,
+                "global_default_v2": True,
+                "remote_autostart_windows": self._settings.remote_autostart_windows,
+                "auto_approve_same_google": self._settings.auto_approve_same_google,
+                "remote_firebase_url": self._settings.remote_firebase_url,
+            }
+            with open(self.get_remote_config_file_path(), "w", encoding="utf-8") as f:
+                json.dump(payload, f, indent=2)
+        except Exception as e:
+            logger.warning(f"Error saving remote_access_config.json: {e}")
+
+    def save(self, settings: Optional[AppSettings] = None):
+        """Saves current settings to QSettings and syncs keymaps + remote config to disk."""
         if settings is not None:
             self._settings = settings
+
+        self._save_remote_config_disk()
+        if not self._qsettings:
+            return
 
         try:
             self._qsettings.setValue("video/bit_rate", self._settings.bit_rate)
@@ -257,6 +355,18 @@ class SettingsManager:
 
             self._qsettings.setValue("window/always_on_top", self._settings.always_on_top)
 
+            self._qsettings.setValue("remote/device_id", self._settings.remote_device_id)
+            self._qsettings.setValue("remote/access_mode", self._settings.remote_access_mode)
+            self._qsettings.setValue("remote/static_url", self._settings.remote_static_url)
+            self._qsettings.setValue("remote/tunnel_token", self._settings.remote_tunnel_token)
+            self._qsettings.setValue("remote/pair_key", self._settings.remote_pair_key)
+            self._qsettings.setValue("remote/trusted_devices_json", self._settings.trusted_remote_devices_json)
+            self._qsettings.setValue("remote/auto_online", self._settings.remote_auto_online)
+            self._qsettings.setValue("remote/auto_global", self._settings.remote_auto_global)
+            self._qsettings.setValue("remote/global_default_migrated_v2", True)
+            self._qsettings.setValue("remote/autostart_windows", self._settings.remote_autostart_windows)
+            self._qsettings.setValue("remote/auto_approve_same_google", self._settings.auto_approve_same_google)
+
             self._qsettings.sync()
 
             # Mirror keymaps to persistent JSON file on disk
@@ -278,6 +388,55 @@ class SettingsManager:
             if ip not in self._settings.known_wifi_ips:
                 self._settings.known_wifi_ips.append(ip)
             self._settings.last_wifi_ip = ip
+            self.save()
+
+    def get_or_create_remote_identity(self) -> tuple[str, str]:
+        """Returns persistent (remote_device_id, remote_pair_key) for this computer."""
+        import secrets
+        import socket
+        changed = False
+        if not self._settings.remote_device_id:
+            clean_host = "".join(c if c.isalnum() or c == "-" else "-" for c in socket.gethostname().upper()).strip("-")
+            self._settings.remote_device_id = f"LAPTOP-{clean_host or 'PC'}"
+            changed = True
+        if not self._settings.remote_pair_key or not self._settings.remote_pair_key.startswith("hostkey_"):
+            self._settings.remote_pair_key = "hostkey_" + secrets.token_urlsafe(18)
+            changed = True
+        if changed:
+            self.save()
+        return self._settings.remote_device_id, self._settings.remote_pair_key
+
+    def get_trusted_remote_devices(self) -> Dict[str, Dict[str, Any]]:
+        """Returns mapping of mobileDeviceId -> { name, permission, trusted_at }."""
+        raw = self._settings.trusted_remote_devices_json
+        if not raw:
+            return {}
+        try:
+            data = json.loads(raw)
+            return data if isinstance(data, dict) else {}
+        except Exception:
+            return {}
+
+    def trust_remote_device(self, mobile_device_id: str, mobile_name: str, permission: str = "control"):
+        """Marks a mobile device ID as trusted so future connections auto-approve cleanly."""
+        if not mobile_device_id:
+            return
+        import time
+        trusted = self.get_trusted_remote_devices()
+        trusted[mobile_device_id] = {
+            "name": mobile_name or mobile_device_id,
+            "permission": "control" if permission == "control" else "view",
+            "trusted_at": int(time.time()),
+        }
+        self._settings.trusted_remote_devices_json = json.dumps(trusted)
+        self.save()
+
+    def revoke_trusted_remote_device(self, mobile_device_id: str):
+        """Removes a previously trusted mobile device so it requires confirmation again."""
+        trusted = self.get_trusted_remote_devices()
+        if mobile_device_id in trusted:
+            del trusted[mobile_device_id]
+            self._settings.trusted_remote_devices_json = json.dumps(trusted)
             self.save()
 
     def get_keymap(self, profile_name: str) -> Dict[str, Any]:

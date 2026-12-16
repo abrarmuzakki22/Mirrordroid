@@ -23,6 +23,24 @@ except (ImportError, Exception):
         def disconnect(self, *args): pass
     class QWidget:
         pass
+    class QPaintEvent:
+        pass
+    class QMouseEvent:
+        pass
+    class QWheelEvent:
+        pass
+    class QKeyEvent:
+        pass
+    class QDragEnterEvent:
+        pass
+    class QDropEvent:
+        pass
+    class QPainter:
+        pass
+    class QPixmap:
+        pass
+    class QImage:
+        pass
 
 from client.decoder import DecodedFrame
 from client.settings import DEFAULT_KEYMAPS, SettingsManager
@@ -98,6 +116,7 @@ class VideoWidget(QWidget if PYSIDE_AVAILABLE else object):
     joystick_repositioned = Signal(float, float)     # rel_x, rel_y emitted on drag release
     keymapper_mode_changed = Signal(bool)            # emitted when on-screen editor is toggled
     keymap_saved = Signal(str, dict)                 # profile_name, keymap_dict
+    fullscreen_toggle_requested = Signal()           # emitted when F11 or Esc (in fullscreen) is pressed
 
     def __init__(self, parent=None):
         if not PYSIDE_AVAILABLE:
@@ -192,6 +211,7 @@ class VideoWidget(QWidget if PYSIDE_AVAILABLE else object):
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setMouseTracking(True)
+        self.setAcceptDrops(True)
         self.setStyleSheet("background-color: #090d16;")
 
     def set_device_dimensions(self, width: int, height: int):
@@ -321,11 +341,10 @@ class VideoWidget(QWidget if PYSIDE_AVAILABLE else object):
                 "Waiting for video stream...",
             )
 
-        # Draw HUD overlay sparingly — every 15th paint (~2 Hz at 30 FPS)
+        # Draw persistent HUD overlay cleanly on every rendered frame to prevent flicker
         if self.show_hud:
             self._paint_count += 1
-            if self._paint_count % 15 == 0:
-                self._draw_hud(painter, dest_rect)
+            self._draw_hud(painter, dest_rect)
 
         if self._overlay_message:
             # Sleek frosted floating banner: keeps phone screen legible while reconnecting
@@ -956,6 +975,26 @@ class VideoWidget(QWidget if PYSIDE_AVAILABLE else object):
     # Mouse & Keyboard Event Overrides
     # -------------------------------------------------------------------------
 
+    def dragEnterEvent(self, event):
+        if event.mimeData() and event.mimeData().hasUrls():
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event):
+        if event.mimeData() and event.mimeData().hasUrls():
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dropEvent(self, event):
+        # Forward event to parent window if parent implements dropEvent
+        parent_w = self.window()
+        if parent_w and hasattr(parent_w, "dropEvent"):
+            parent_w.dropEvent(event)
+        else:
+            event.ignore()
+
     def mousePressEvent(self, event):
         pos = event.position() if hasattr(event, 'position') else event.pos()
         px, py = int(pos.x()), int(pos.y())
@@ -1059,7 +1098,7 @@ class VideoWidget(QWidget if PYSIDE_AVAILABLE else object):
         if coords:
             self._last_touch_pos = coords
             self._last_move_send_time = time.perf_counter()
-            self._mouse_down = True
+            self._mouse_down = (event.button() == Qt.MouseButton.LeftButton)
             if self.control_manager:
                 button_val = 1 if event.button() == Qt.MouseButton.LeftButton else (
                     2 if event.button() == Qt.MouseButton.RightButton else (
@@ -1072,6 +1111,10 @@ class VideoWidget(QWidget if PYSIDE_AVAILABLE else object):
                     button=button_val, is_ctrl_pressed=ctrl_down
                 )
         event.accept()
+
+    def mouseDoubleClickEvent(self, event):
+        """Forwards the second click of a double-click directly to mousePressEvent so 2 clicks always register as 2 clicks on Android."""
+        self.mousePressEvent(event)
 
     def mouseMoveEvent(self, event):
         pos = event.position() if hasattr(event, 'position') else event.pos()
@@ -1109,7 +1152,7 @@ class VideoWidget(QWidget if PYSIDE_AVAILABLE else object):
                           max(0, min(self._device_height - 1, dy)))
 
             now = time.perf_counter()
-            if coords != self._last_touch_pos and (now - self._last_move_send_time) >= 0.010:
+            if coords != self._last_touch_pos and (now - self._last_move_send_time) >= 0.016:
                 self._last_move_send_time = now
                 self._last_touch_pos = coords
                 if self.control_manager:
@@ -1276,6 +1319,16 @@ class VideoWidget(QWidget if PYSIDE_AVAILABLE else object):
             event.ignore()
             return
 
+        # 0b. Fullscreen hotkey (F11) or Escape to exit Fullscreen
+        if event.key() == Qt.Key.Key_F11:
+            self.fullscreen_toggle_requested.emit()
+            event.accept()
+            return
+        if event.key() == Qt.Key.Key_Escape and getattr(self, "fullscreen_mode", False) and not self.keymapper_edit_mode:
+            self.fullscreen_toggle_requested.emit()
+            event.accept()
+            return
+
         # 1. On-Screen Keymapper Edit Mode
         if self.keymapper_edit_mode:
             if event.key() == Qt.Key.Key_Escape:
@@ -1330,8 +1383,9 @@ class VideoWidget(QWidget if PYSIDE_AVAILABLE else object):
                     idx = entry["index"]
                     self._pressed_action_keys.add(event.key())
 
-                    # Assign dedicated pointer ID per mapped key (pointer 2..15)
-                    pid = 2 + (idx % 14)
+                    # Assign unique non-colliding pointer ID per simultaneously active key
+                    used_pids = set(self._active_action_pointers.values())
+                    pid = next((p for p in range(2, 32) if p not in used_pids), 2 + (idx % 14))
                     self._active_action_pointers[event.key()] = pid
                     dev_x = int(btn["x"] * self._device_width)
                     dev_y = int(btn["y"] * self._device_height)

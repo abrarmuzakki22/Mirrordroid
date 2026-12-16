@@ -119,7 +119,7 @@ class TestSettingsDialog(unittest.TestCase):
         dlg.fps_combo.setCurrentIndex(idx_fps)
 
         dlg.stay_awake_cb.setChecked(True)
-        dlg.audio_source_combo.setCurrentIndex(1)
+        dlg.audio_source_combo.setCurrentIndex(0)
         dlg.volume_slider.setValue(80)
         dlg.audio_mute_cb.setChecked(True)
 
@@ -134,7 +134,7 @@ class TestSettingsDialog(unittest.TestCase):
         self.assertEqual(saved.bit_rate, 16_000_000)
         self.assertEqual(saved.max_fps, 120)
         self.assertTrue(saved.stay_awake)
-        self.assertEqual(saved.audio_source, 1)
+        self.assertEqual(saved.audio_source, 0)
         self.assertAlmostEqual(saved.audio_volume, 0.8, places=2)
         self.assertTrue(saved.audio_muted)
 
@@ -143,7 +143,7 @@ class TestSettingsDialog(unittest.TestCase):
         self.assertEqual(loaded.bit_rate, 16_000_000)
         self.assertEqual(loaded.max_fps, 120)
         self.assertTrue(loaded.stay_awake)
-        self.assertEqual(loaded.audio_source, 1)
+        self.assertEqual(loaded.audio_source, 0)
         self.assertAlmostEqual(loaded.audio_volume, 0.8, places=2)
         self.assertTrue(loaded.audio_muted)
 

@@ -66,6 +66,7 @@ class ControlManager(QObject if PYSIDE_AVAILABLE else object):
     # Signals for UI notifications
     device_rotated_signal = Signal(int, int)  # new_width, new_height
     clipboard_received_signal = Signal(str)   # text
+    screen_power_state_signal = Signal(int)   # mode (0=OFF, 2=ON)
 
     def __init__(self, host: str = "127.0.0.1", port: int = 27184, parent=None):
         if PYSIDE_AVAILABLE:
@@ -96,6 +97,7 @@ class ControlManager(QObject if PYSIDE_AVAILABLE else object):
             # Setup reverse message listeners
             self.reader.on_clipboard = self._on_device_clipboard_received
             self.reader.on_device_rotated = self._on_device_rotated
+            self.reader.on_screen_power_state = self._on_device_screen_power_state
             self.reader.start_reading()
 
             sock = self.reader.get_socket()
@@ -329,6 +331,12 @@ class ControlManager(QObject if PYSIDE_AVAILABLE else object):
         if PYSIDE_AVAILABLE:
             self.device_rotated_signal.emit(width, height)
 
+    def _on_device_screen_power_state(self, mode: int):
+        """Invoked when device physical Power button restores/changes screen power state."""
+        logger.info(f"Device screen power state notification received: {mode}")
+        if PYSIDE_AVAILABLE:
+            self.screen_power_state_signal.emit(mode)
+
     # -------------------------------------------------------------------------
     # Convenience Navigation Methods
     # -------------------------------------------------------------------------
@@ -361,14 +369,17 @@ class ControlManager(QObject if PYSIDE_AVAILABLE else object):
         if self.sender:
             self.sender.rotate_device()
 
-    def set_screen_power_mode(self, mode: int):
+    def set_screen_power_mode(self, mode: int) -> bool:
         """Sets phone screen power mode: 0 = OFF (power saver), 2 = NORMAL."""
         if self.sender:
             try:
-                self.sender.set_screen_power_mode(mode)
-                logger.info(f"Screen power mode set to {mode}")
+                sent = self.sender.set_screen_power_mode(mode)
+                if sent is not False:
+                    logger.info(f"Screen power mode set to {mode}")
+                    return True
             except Exception as e:
                 logger.warning(f"Failed to set screen power mode: {e}")
+        return False
 
     def handle_joystick_touch(self, action: int, x: int, y: int, screen_w: int, screen_h: int):
         """Injects joystick touch event on pointer 1 for WASD game controls."""
