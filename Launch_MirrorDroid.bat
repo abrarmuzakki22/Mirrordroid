@@ -92,6 +92,7 @@ exit /b 0
 :ENSURE_DESKTOP_SHORTCUT
 set "SC_TARGET=%~1"
 if exist "%USERPROFILE%\Desktop\MirrorDroid.lnk" exit /b 0
+if defined OneDrive if exist "%OneDrive%\Desktop\MirrorDroid.lnk" exit /b 0
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\create_shortcut.ps1" -TargetPath "%SC_TARGET%" >nul 2>nul
 exit /b 0
 
