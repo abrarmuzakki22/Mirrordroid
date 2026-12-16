@@ -1,0 +1,127 @@
+// MirrorDroid Server — Gradle Build
+// Compiles the Java server code into a DEX jar that can be pushed to Android
+// and launched via app_process.
+//
+// Usage:
+//   gradle assembleServer
+//
+// Output: build/mirrordroid-server.jar (contains classes.dex)
+
+plugins {
+    id 'java'
+}
+
+// We compile against Android's hidden APIs by using the android.jar stub.
+// The server runs on the device where these APIs are available at runtime.
+// For compilation, we need a stub android.jar that includes hidden APIs.
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_1_8
+    targetCompatibility = JavaVersion.VERSION_1_8
+}
+
+sourceSets {
+    main {
+        java {
+            srcDirs = ['src']
+        }
+    }
+}
+
+// The android.jar from the Android SDK provides compile-time stubs.
+// We use API 34 (Android 14) for the widest hidden-API surface.
+def androidHome = System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT")
+
+dependencies {
+    if (androidHome != null) {
+        // Use the SDK's android.jar
+        def apiLevel = 34
+        def androidJar = file("${androidHome}/platforms/android-${apiLevel}/android.jar")
+        if (androidJar.exists()) {
+            compileOnly files(androidJar)
+        } else {
+            // Try to find any available API level
+            def platforms = file("${androidHome}/platforms")
+            if (platforms.exists()) {
+                def latest = platforms.listFiles()?.findAll { it.name.startsWith("android-") }
+                        ?.sort()?.last()
+                if (latest != null) {
+                    compileOnly files("${latest}/android.jar")
+                }
+            }
+        }
+    }
+    // If no SDK found, we'll use the stub jar (see below)
+}
+
+// Task: compile to .class files, then convert to DEX, then package as JAR
+task assembleServer {
+    dependsOn classes
+    doLast {
+        // Find d8 (DEX compiler) from the Android SDK build-tools
+        def d8Path = null
+        if (androidHome != null) {
+            def buildTools = file("${androidHome}/build-tools")
+            if (buildTools.exists()) {
+                def latest = buildTools.listFiles()?.sort()?.last()
+                if (latest != null) {
+                    d8Path = new File(latest, "d8.bat").exists() ?
+                            new File(latest, "d8.bat").absolutePath :
+                            new File(latest, "d8").absolutePath
+                }
+            }
+        }
+
+        if (d8Path == null) {
+            // Try dx as fallback
+            println "WARNING: d8 not found. Trying to find dx..."
+            if (androidHome != null) {
+                def buildTools = file("${androidHome}/build-tools")
+                if (buildTools.exists()) {
+                    def latest = buildTools.listFiles()?.sort()?.last()
+                    if (latest != null) {
+                        d8Path = new File(latest, "dx.bat").exists() ?
+                                new File(latest, "dx.bat").absolutePath :
+                                new File(latest, "dx").absolutePath
+                    }
+                }
+            }
+        }
+
+        if (d8Path == null) {
+            throw new GradleException(
+                    "Cannot find d8 or dx. Set ANDROID_HOME or ANDROID_SDK_ROOT " +
+                            "to your Android SDK path.")
+        }
+
+        def classesDir = sourceSets.main.output.classesDirs.files.first()
+        def outputDir = file("${buildDir}/dex")
+        outputDir.mkdirs()
+
+        def outputJar = file("${buildDir}/mirrordroid-server.jar")
+
+        // Collect all .class files
+        def classFiles = fileTree(classesDir).matching { include '**/*.class' }
+
+        println "Converting ${classFiles.files.size()} class files to DEX..."
+        println "Using: ${d8Path}"
+
+        // Run d8 to convert .class to classes.dex
+        exec {
+            commandLine d8Path,
+                    '--output', outputDir.absolutePath,
+                    '--min-api', '21'
+            args classFiles.files.collect { it.absolutePath }
+        }
+
+        // Package classes.dex into a JAR
+        ant.jar(destfile: outputJar) {
+            fileset(dir: outputDir) {
+                include(name: 'classes.dex')
+            }
+        }
+
+        println "Server JAR built: ${outputJar.absolutePath}"
+        println "Size: ${outputJar.length()} bytes"
+    }
+}

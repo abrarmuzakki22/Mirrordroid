@@ -1,0 +1,521 @@
+﻿<!DOCTYPE html>
+
+<html class="h-full select-none" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>MirrorDroid â€” Game Controls &amp; Keymapping Studio</title>
+<!-- Tailwind CSS CDN with forms and container queries -->
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<!-- Font Awesome for gaming and desktop icons -->
+<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" rel="stylesheet"/>
+<!-- Fonts: Inter & JetBrains Mono for cyber-slate desktop look -->
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;700&amp;display=swap" rel="stylesheet"/>
+<script data-purpose="tailwind-config">
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            app: {
+              base: '#090d16',
+              surface: '#0e1526',
+              panel: '#131b2e',
+              border: '#1e293b',
+              borderLight: '#334155',
+              accent: '#10b981',
+              cyan: '#06b6d4',
+              neon: '#22d3ee',
+              muted: '#64748b'
+            }
+          }
+        }
+      }
+    };
+  </script>
+<!-- BEGIN: Custom Desktop App Styles -->
+<style data-purpose="custom-scrollbars">
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #090d16;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #1e293b;
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #334155;
+    }
+  </style>
+<style data-purpose="gaming-grid-pattern">
+    .game-grid-bg {
+      background-image: 
+        radial-gradient(circle at 50% 50%, rgba(6, 182, 212, 0.08) 0%, transparent 70%),
+        linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+      background-size: 100% 100%, 32px 32px, 32px 32px;
+    }
+    .neon-glow-cyan {
+      box-shadow: 0 0 15px rgba(6, 182, 212, 0.45);
+    }
+    .neon-glow-emerald {
+      box-shadow: 0 0 15px rgba(16, 185, 129, 0.45);
+    }
+  </style>
+<!-- END: Custom Desktop App Styles -->
+</head>
+<body class="bg-app-base text-slate-200 h-screen w-screen overflow-hidden flex flex-col font-sans border border-slate-800 shadow-2xl">
+<!-- BEGIN: Desktop Window Titlebar -->
+<header class="h-9 bg-[#0b101d] border-b border-app-border flex items-center justify-between px-3 select-none flex-shrink-0 z-50">
+<!-- Left: App Icon & Title -->
+<div class="flex items-center space-x-2.5">
+<div class="w-4 h-4 rounded bg-gradient-to-tr from-emerald-500 to-cyan-400 flex items-center justify-center text-black font-bold text-[10px]">
+<i class="fa-solid fa-gamepad"></i>
+</div>
+<div class="text-xs font-semibold tracking-wide text-slate-300 flex items-center gap-2">
+<span class="text-white">MirrorDroid</span>
+<span class="text-slate-500 text-[11px] font-normal">|</span>
+<span class="text-cyan-400 font-mono text-[11px]">Game Controls &amp; Keymapping Studio</span>
+<span class="text-[10px] bg-slate-800 text-slate-400 px-1.5 py-0.5 rounded border border-slate-700 font-mono">v2.4 Pro</span>
+</div>
+</div>
+<!-- Center: Window Indicator / Stream Spec Pill -->
+<div class="hidden md:flex items-center gap-3 text-[11px] font-mono text-slate-400">
+<span class="flex items-center gap-1.5">
+<span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+        Direct ADB Inject: <strong class="text-emerald-400 font-normal">0.8 ms</strong>
+</span>
+<span class="text-slate-600">â€¢</span>
+<span>Infinix-X689B (Landscape 1080p)</span>
+</div>
+<!-- Right: Window Action Buttons (Minimize, Maximize, Close) -->
+<div class="flex items-center -mr-1">
+<button class="h-7 w-8 hover:bg-slate-800 text-slate-400 hover:text-white inline-flex items-center justify-center transition-colors text-xs" title="Minimize">
+<i class="fa-regular fa-window-minimize"></i>
+</button>
+<button class="h-7 w-8 hover:bg-slate-800 text-slate-400 hover:text-white inline-flex items-center justify-center transition-colors text-xs" title="Maximize">
+<i class="fa-regular fa-window-maximize"></i>
+</button>
+<button class="h-7 w-8 hover:bg-red-600 text-slate-400 hover:text-white inline-flex items-center justify-center transition-colors text-xs" title="Close">
+<i class="fa-solid fa-xmark"></i>
+</button>
+</div>
+</header>
+<!-- END: Desktop Window Titlebar -->
+<!-- BEGIN: Top Action & Key Palette Toolbar -->
+<section class="bg-app-surface border-b border-app-border px-4 py-2 flex flex-wrap items-center justify-between gap-3 flex-shrink-0 z-40">
+<!-- Left: Profile Selector & Global Switch -->
+<div class="flex items-center gap-3">
+<div class="flex items-center gap-2 bg-app-panel px-2.5 py-1.5 rounded-md border border-app-border">
+<i class="fa-solid fa-crosshairs text-cyan-400 text-xs"></i>
+<label class="text-xs text-slate-400 font-medium" for="profile-select">Profile:</label>
+<select class="bg-transparent text-xs text-white border-0 font-medium focus:ring-0 cursor-pointer p-0 pr-6" id="profile-select">
+<option class="bg-slate-900 text-slate-100" selected="" value="pubg">PUBG Mobile / FPS Preset (Recommended)</option>
+<option class="bg-slate-900 text-slate-100" value="moba">Mobile Legends / WildRift (MOBA)</option>
+<option class="bg-slate-900 text-slate-100" value="genshin">Genshin Impact / Action RPG</option>
+<option class="bg-slate-900 text-slate-100" value="custom">+ New Custom Mapping Profile...</option>
+</select>
+</div>
+<!-- Toggle: Enable Overlay -->
+<label class="flex items-center gap-2 cursor-pointer bg-app-panel px-3 py-1.5 rounded-md border border-app-border hover:border-slate-700 transition">
+<div class="relative inline-block w-8 h-4 align-middle select-none">
+<input checked="" class="peer sr-only" type="checkbox"/>
+<div class="w-8 h-4 bg-slate-700 peer-checked:bg-emerald-500 rounded-full transition-colors duration-200"></div>
+<div class="absolute left-0.5 top-0.5 w-3 h-3 bg-white rounded-full transition-transform duration-200 peer-checked:translate-x-4"></div>
+</div>
+<span class="text-xs font-medium text-slate-300">Overlay Active <span class="text-[10px] text-slate-500 font-mono">(F10)</span></span>
+</label>
+</div>
+<!-- Center: Key Mapping Element Palette (Draggable tools) -->
+<div class="hidden xl:flex items-center gap-1.5 bg-app-base p-1 rounded-lg border border-app-border" data-purpose="key-palette">
+<button class="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 rounded transition border border-transparent hover:border-slate-700" title="Drag to place Directional WASD Pad">
+<i class="fa-solid fa-arrows-up-down-left-right text-emerald-400"></i>
+<span>D-Pad / WASD</span>
+</button>
+<button class="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 rounded transition border border-transparent hover:border-slate-700" title="Single tap key">
+<i class="fa-regular fa-circle-dot text-cyan-400"></i>
+<span>Single Key</span>
+</button>
+<button class="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 rounded transition border border-transparent hover:border-slate-700" title="Aim &amp; Shoot (Left Click)">
+<i class="fa-solid fa-crosshairs text-rose-400"></i>
+<span>Fire Button</span>
+</button>
+<button class="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 rounded transition border border-transparent hover:border-slate-700" title="Mouse look freelook controller">
+<i class="fa-regular fa-eye text-amber-400"></i>
+<span>FPS Mouse Look</span>
+</button>
+<button class="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 rounded transition border border-transparent hover:border-slate-700" title="Smart cast / skill aim">
+<i class="fa-solid fa-wand-magic-sparkles text-purple-400"></i>
+<span>Skill Aim</span>
+</button>
+<button class="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 rounded transition border border-transparent hover:border-slate-700" title="Multi-tap or macro sequence">
+<i class="fa-solid fa-bolt text-yellow-400"></i>
+<span>Macro</span>
+</button>
+</div>
+<!-- Right: Config Save / Reset Actions -->
+<div class="flex items-center gap-2">
+<button class="px-2.5 py-1.5 rounded-md text-xs font-medium text-slate-400 hover:text-slate-200 hover:bg-slate-800 transition border border-transparent hover:border-slate-700" title="Import profile json">
+<i class="fa-solid fa-file-import mr-1"></i> Import
+      </button>
+<button class="px-2.5 py-1.5 rounded-md text-xs font-medium text-slate-400 hover:text-slate-200 hover:bg-slate-800 transition border border-transparent hover:border-slate-700" title="Export current profile">
+<i class="fa-solid fa-file-export mr-1"></i> Export
+      </button>
+<button class="px-2.5 py-1.5 rounded-md text-xs font-medium text-rose-400 hover:bg-rose-950/40 border border-rose-900/50 transition">
+        Reset
+      </button>
+<button class="px-3.5 py-1.5 rounded-md text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-md shadow-emerald-950 flex items-center gap-1.5 transition">
+<i class="fa-regular fa-floppy-disk"></i>
+<span>Save Changes</span>
+</button>
+</div>
+</section>
+<!-- END: Top Action & Key Palette Toolbar -->
+<!-- BEGIN: Main Workspace Area (Split Canvas & Inspector) -->
+<main class="flex-1 flex overflow-hidden relative">
+<!-- BEGIN: Game Mirror Canvas & Interactive Keymap Stage -->
+<section class="flex-1 bg-black flex flex-col items-center justify-center p-3 relative overflow-hidden" data-purpose="mirroring-canvas-wrapper">
+<!-- Subtle top floating hints bar -->
+<div class="absolute top-4 left-6 z-30 flex items-center gap-3 bg-slate-900/90 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-slate-700 text-xs shadow-lg">
+<span class="inline-block w-2 h-2 rounded-full bg-cyan-400 animate-ping"></span>
+<span class="text-slate-300"><i class="fa-solid fa-hand-pointer text-cyan-400 mr-1.5"></i> Click any key node to edit properties or drag to reposition</span>
+<span class="text-slate-600">|</span>
+<span class="text-slate-400 font-mono text-[11px]">Grid Snap: <strong class="text-emerald-400 font-normal">ON (8px)</strong></span>
+</div>
+<!-- Floating Canvas Zoom & View controls -->
+<div class="absolute bottom-4 left-6 z-30 flex items-center gap-1 bg-slate-900/90 backdrop-blur-md p-1 rounded-lg border border-slate-700 text-xs">
+<button class="w-7 h-7 flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 rounded transition" title="Zoom Out">
+<i class="fa-solid fa-minus text-[10px]"></i>
+</button>
+<span class="text-slate-300 font-mono px-2 text-[11px]">100%</span>
+<button class="w-7 h-7 flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 rounded transition" title="Zoom In">
+<i class="fa-solid fa-plus text-[10px]"></i>
+</button>
+<button class="w-7 h-7 flex items-center justify-center text-cyan-400 hover:text-cyan-300 hover:bg-slate-800 rounded transition ml-1" title="Fit to Screen">
+<i class="fa-solid fa-expand text-[10px]"></i>
+</button>
+</div>
+<!-- Aspect-Ratio Preserving Landscape Android Phone Screen Container -->
+<div class="relative w-full max-w-[1020px] aspect-[16/9] rounded-xl overflow-hidden border-2 border-slate-700/80 shadow-[0_0_50px_rgba(0,0,0,0.85)] bg-slate-950 flex items-center justify-center select-none" id="phone-screen-container">
+<!-- Mock Mobile Battle Royale / Action Game Screen Background -->
+<div class="absolute inset-0 bg-cover bg-center opacity-85 game-grid-bg" style="background: radial-gradient(circle at 60% 40%, #1e293b 0%, #0f172a 60%, #020617 100%);">
+<!-- Mock in-game landscape game graphics elements -->
+<div class="absolute inset-0 opacity-25 pointer-events-none">
+<!-- Simulated terrain and skyline -->
+<div class="absolute bottom-0 inset-x-0 h-48 bg-gradient-to-t from-slate-950 via-slate-900 to-transparent"></div>
+<div class="absolute top-8 left-12 w-48 h-10 rounded-lg border border-slate-700/50 bg-slate-800/40 p-2 flex items-center gap-2">
+<div class="w-6 h-6 rounded bg-emerald-500/40"></div>
+<div class="h-2 w-28 bg-emerald-400/30 rounded"></div>
+</div>
+<!-- Mock Mini-map in top right -->
+<div class="absolute top-6 right-6 w-28 h-28 rounded-full border-2 border-slate-700/60 bg-slate-900/80 flex items-center justify-center">
+<i class="fa-solid fa-location-crosshairs text-slate-600 text-lg"></i>
+</div>
+</div>
+</div>
+<!-- ============================================== -->
+<!-- KEYMAPPING OVERLAY LAYER (Simulated Draggable Nodes) -->
+<!-- ============================================== -->
+<div class="absolute inset-0 z-20 pointer-events-auto" id="keymapping-overlay-layer">
+<!-- Node 1: Virtual WASD Joystick Pad (Bottom-Left) -->
+<div class="absolute left-[10%] bottom-[16%] w-36 h-36 rounded-full border-2 border-cyan-400/50 bg-cyan-950/25 backdrop-blur-xs flex items-center justify-center group cursor-move hover:border-cyan-400 transition" title="WASD Movement Joystick (Drag to move)">
+<!-- Inner crosshairs -->
+<div class="absolute inset-0 flex items-center justify-center pointer-events-none">
+<div class="w-full h-[1px] bg-cyan-400/20"></div>
+<div class="h-full w-[1px] bg-cyan-400/20 absolute"></div>
+</div>
+<!-- Directional Key Badges -->
+<div class="absolute top-2 px-2 py-0.5 rounded bg-slate-900/90 border border-cyan-400 text-cyan-300 font-mono font-bold text-xs shadow">W</div>
+<div class="absolute bottom-2 px-2 py-0.5 rounded bg-slate-900/90 border border-cyan-400 text-cyan-300 font-mono font-bold text-xs shadow">S</div>
+<div class="absolute left-2 px-2 py-0.5 rounded bg-slate-900/90 border border-cyan-400 text-cyan-300 font-mono font-bold text-xs shadow">A</div>
+<div class="absolute right-2 px-2 py-0.5 rounded bg-slate-900/90 border border-cyan-400 text-cyan-300 font-mono font-bold text-xs shadow">D</div>
+<!-- Center Anchor -->
+<div class="w-7 h-7 rounded-full bg-cyan-400/30 border border-cyan-300 flex items-center justify-center text-[10px] text-cyan-200">
+<i class="fa-solid fa-arrows-up-down-left-right"></i>
+</div>
+</div>
+<!-- Node 2: Sprint Modifier (Shift) above joystick -->
+<div class="absolute left-[16%] bottom-[48%] flex items-center gap-1.5 cursor-move">
+<div class="w-10 h-10 rounded-full border border-slate-400/60 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center text-xs font-mono font-bold text-slate-200 shadow hover:border-cyan-400 hover:scale-105 transition">
+<i class="fa-solid fa-person-running mr-0.5 text-xs text-cyan-400"></i>
+</div>
+<span class="px-1.5 py-0.5 bg-black/80 rounded border border-slate-600 text-[10px] font-mono text-cyan-300 uppercase">Shift</span>
+</div>
+<!-- Node 3: Aim / Shoot Button (Mouse Left Click) - Primary action right side -->
+<div class="absolute right-[24%] bottom-[24%] cursor-move group">
+<div class="w-16 h-16 rounded-full border-2 border-rose-500/70 bg-rose-950/30 backdrop-blur-sm flex flex-col items-center justify-center shadow-lg group-hover:border-rose-400 transition">
+<i class="fa-solid fa-crosshairs text-rose-400 text-base"></i>
+<span class="text-[10px] font-mono font-bold text-white mt-0.5 bg-black/70 px-1.5 rounded border border-rose-500/50">L-Click</span>
+</div>
+<div class="text-[10px] text-center font-mono text-slate-400 mt-1">Attack / Fire</div>
+</div>
+<!-- Node 4: FPS Mouse Look Anchor (Center Right) -->
+<div class="absolute right-[38%] top-[38%] cursor-move">
+<div class="w-14 h-14 rounded-full border-2 border-dashed border-amber-400/70 bg-amber-950/20 backdrop-blur-sm flex flex-col items-center justify-center">
+<i class="fa-regular fa-eye text-amber-300 text-sm"></i>
+<span class="text-[9px] font-mono text-amber-200 mt-0.5 bg-black/80 px-1 rounded">R-Click</span>
+</div>
+<span class="text-[10px] block text-center font-mono text-amber-400/80">Mouse Look</span>
+</div>
+<!-- Node 5: Skill 1 [Q] -->
+<div class="absolute right-[28%] bottom-[48%] cursor-move">
+<div class="w-11 h-11 rounded-full border border-cyan-400/60 bg-slate-900/85 backdrop-blur-sm flex items-center justify-center text-sm font-mono font-bold text-cyan-300 shadow hover:border-cyan-300">
+              Q
+            </div>
+</div>
+<!-- Node 6: Skill 2 [E] -->
+<div class="absolute right-[20%] bottom-[54%] cursor-move">
+<div class="w-11 h-11 rounded-full border border-cyan-400/60 bg-slate-900/85 backdrop-blur-sm flex items-center justify-center text-sm font-mono font-bold text-cyan-300 shadow hover:border-cyan-300">
+              E
+            </div>
+</div>
+<!-- Node 7: SELECTED ACTIVE KEY: Jump [Space] with Bounding Box & Transformation Handles -->
+<div class="absolute right-[10%] bottom-[20%] p-1 cursor-move" data-purpose="active-selected-node">
+<!-- Active Selection Box Styling -->
+<div class="relative w-16 h-16 rounded-full border-2 border-emerald-400 bg-emerald-950/40 backdrop-blur-md flex flex-col items-center justify-center neon-glow-emerald animate-pulse">
+<i class="fa-solid fa-angles-up text-emerald-400 text-sm"></i>
+<span class="text-[11px] font-mono font-bold text-white bg-slate-950/90 px-1.5 py-0.2 rounded border border-emerald-400 shadow">Space</span>
+<!-- Corner Resize/Rotate Anchor Nodes -->
+<div class="absolute -top-1.5 -left-1.5 w-3 h-3 bg-white border border-emerald-600 rounded-sm"></div>
+<div class="absolute -top-1.5 -right-1.5 w-3 h-3 bg-white border border-emerald-600 rounded-sm"></div>
+<div class="absolute -bottom-1.5 -left-1.5 w-3 h-3 bg-white border border-emerald-600 rounded-sm"></div>
+<div class="absolute -bottom-1.5 -right-1.5 w-3 h-3 bg-white border border-emerald-600 rounded-sm"></div>
+</div>
+<!-- Coordinate / Selection Pill Indicator -->
+<div class="absolute -bottom-7 left-1/2 -translate-x-1/2 whitespace-nowrap bg-emerald-950/95 border border-emerald-500/80 text-[10px] font-mono text-emerald-300 px-2 py-0.5 rounded shadow-lg flex items-center gap-1.5">
+<span>Key: <strong>Space</strong></span>
+<span class="text-emerald-600">â€¢</span>
+<span>X: <strong>89.2%</strong> Y: <strong>78.5%</strong></span>
+</div>
+</div>
+<!-- Node 8: Crouch [C] & Prone [Z] -->
+<div class="absolute right-[12%] bottom-[44%] cursor-move">
+<div class="w-10 h-10 rounded-full border border-slate-500 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center text-xs font-mono font-bold text-slate-200">
+              C
+            </div>
+</div>
+<!-- Node 9: Reload [R] -->
+<div class="absolute right-[16%] bottom-[34%] cursor-move">
+<div class="w-10 h-10 rounded-full border border-slate-500 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center text-xs font-mono font-bold text-slate-200">
+              R
+            </div>
+</div>
+<!-- Node 10: Pickup / Interact [F] -->
+<div class="absolute right-[46%] bottom-[50%] cursor-move">
+<div class="w-10 h-10 rounded-full border border-slate-500 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center text-xs font-mono font-bold text-slate-200">
+              F
+            </div>
+</div>
+</div>
+<!-- END: KEYMAPPING OVERLAY LAYER -->
+</div>
+</section>
+<!-- END: Game Mirror Canvas -->
+<!-- BEGIN: Right Side Inspector / Properties Panel -->
+<aside class="w-80 lg:w-96 bg-app-surface border-l border-app-border flex flex-col flex-shrink-0 z-30 select-none overflow-hidden" data-purpose="inspector-panel">
+<!-- Panel Header: Selected Key Identity -->
+<div class="p-3.5 border-b border-app-border bg-app-panel flex items-center justify-between">
+<div class="flex items-center gap-2.5">
+<div class="w-7 h-7 rounded bg-emerald-500/10 border border-emerald-500/40 flex items-center justify-center text-emerald-400 text-xs">
+<i class="fa-solid fa-sliders"></i>
+</div>
+<div>
+<h2 class="text-xs font-bold text-white tracking-wide uppercase flex items-center gap-1.5">
+<span>Node Properties</span>
+<span class="text-[10px] bg-emerald-950 text-emerald-400 border border-emerald-800 px-1 rounded font-mono">Active</span>
+</h2>
+<p class="text-[11px] text-slate-400">Customizing key: <span class="text-white font-mono font-semibold">[ Space / Jump ]</span></p>
+</div>
+</div>
+<button class="p-1.5 text-slate-400 hover:text-rose-400 hover:bg-rose-950/30 rounded border border-transparent hover:border-rose-900 transition" title="Delete Key Node">
+<i class="fa-solid fa-trash-can text-xs"></i>
+</button>
+</div>
+<!-- Scrollable Parameter Controls -->
+<div class="flex-1 overflow-y-auto p-4 space-y-5 text-xs text-slate-300 font-sans">
+<!-- Section 1: Key Binding & Position Coordinates -->
+<div class="space-y-3">
+<div class="flex items-center justify-between">
+<label class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Trigger Key Binding</label>
+<span class="text-[10px] text-cyan-400 font-mono">Tap below to rebind</span>
+</div>
+<div class="flex items-center gap-2">
+<!-- Key Recorder Box -->
+<button class="flex-1 bg-app-base border-2 border-emerald-500/70 hover:border-emerald-400 rounded-lg p-2.5 text-center flex items-center justify-center gap-2 group transition shadow-inner">
+<span class="font-mono text-sm font-bold text-white tracking-widest">[ SPACE ]</span>
+<span class="text-[10px] text-slate-500 group-hover:text-emerald-400 font-mono"><i class="fa-solid fa-keyboard"></i> Rebind</span>
+</button>
+<button class="px-3 py-2.5 bg-app-panel hover:bg-slate-800 border border-app-border rounded-lg text-slate-300 font-mono text-xs" title="Clear key">
+              Esc
+            </button>
+</div>
+<!-- Coordinates X/Y Sliders -->
+<div class="grid grid-cols-2 gap-2.5 pt-1">
+<div class="bg-app-base p-2 rounded border border-app-border">
+<div class="flex justify-between text-[11px] font-mono text-slate-400 mb-1">
+<span>Coord X:</span>
+<span class="text-emerald-400">89.2%</span>
+</div>
+<input class="w-full h-1 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-emerald-500" max="100" min="0" type="range" value="89"/>
+</div>
+<div class="bg-app-base p-2 rounded border border-app-border">
+<div class="flex justify-between text-[11px] font-mono text-slate-400 mb-1">
+<span>Coord Y:</span>
+<span class="text-emerald-400">78.5%</span>
+</div>
+<input class="w-full h-1 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-emerald-500" max="100" min="0" type="range" value="78"/>
+</div>
+</div>
+</div>
+<!-- Section 2: Size & Hitbox Radius -->
+<div class="space-y-3 pt-2 border-t border-app-border">
+<div class="flex items-center justify-between">
+<label class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Button Size &amp; Radius</label>
+<span class="text-xs font-mono text-emerald-400 font-medium">64 px</span>
+</div>
+<input class="w-full h-1.5 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-emerald-500" max="140" min="28" type="range" value="64"/>
+<div class="flex justify-between text-[10px] text-slate-500 font-mono">
+<span>28px (Small)</span>
+<span>64px (Default)</span>
+<span>140px (Heroic)</span>
+</div>
+</div>
+<!-- Section 3: Overlay Appearance & Opacity -->
+<div class="space-y-3 pt-2 border-t border-app-border">
+<div class="flex items-center justify-between">
+<label class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">In-Game Overlay Opacity</label>
+<span class="text-xs font-mono text-cyan-400 font-medium">65%</span>
+</div>
+<input class="w-full h-1.5 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-cyan-400" max="100" min="0" type="range" value="65"/>
+<!-- Color Theme Accent for this key -->
+<div class="flex items-center justify-between pt-1">
+<span class="text-xs text-slate-400">Theme Color Accent:</span>
+<div class="flex items-center gap-1.5">
+<button class="w-4 h-4 rounded-full bg-emerald-500 ring-2 ring-emerald-400 ring-offset-2 ring-offset-app-surface"></button>
+<button class="w-4 h-4 rounded-full bg-cyan-400 hover:scale-110 transition"></button>
+<button class="w-4 h-4 rounded-full bg-amber-400 hover:scale-110 transition"></button>
+<button class="w-4 h-4 rounded-full bg-rose-500 hover:scale-110 transition"></button>
+<button class="w-4 h-4 rounded-full bg-purple-500 hover:scale-110 transition"></button>
+</div>
+</div>
+<label class="flex items-center justify-between cursor-pointer pt-1">
+<span class="text-xs text-slate-300">Hide key text label in HUD</span>
+<input class="rounded bg-app-base border-slate-700 text-emerald-500 focus:ring-0 focus:ring-offset-0" type="checkbox"/>
+</label>
+</div>
+<!-- Section 4: Trigger Behavior & Macro Mechanics -->
+<div class="space-y-3 pt-2 border-t border-app-border">
+<label class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block">Trigger Behavior Mode</label>
+<div class="grid grid-cols-2 gap-1.5">
+<button class="p-2 rounded border border-emerald-500/80 bg-emerald-950/20 text-emerald-300 text-left font-medium flex flex-col gap-1">
+<span class="text-[11px] font-bold"><i class="fa-solid fa-hand-pointer mr-1"></i> Normal Tap</span>
+<span class="text-[9px] text-slate-400">Single instantaneous touch</span>
+</button>
+<button class="p-2 rounded border border-app-border bg-app-base hover:bg-slate-800 text-slate-300 text-left font-medium flex flex-col gap-1 transition">
+<span class="text-[11px] font-bold"><i class="fa-solid fa-gauge-high mr-1 text-cyan-400"></i> Rapid Fire</span>
+<span class="text-[9px] text-slate-500">Auto turbo click on hold</span>
+</button>
+<button class="p-2 rounded border border-app-border bg-app-base hover:bg-slate-800 text-slate-300 text-left font-medium flex flex-col gap-1 transition">
+<span class="text-[11px] font-bold"><i class="fa-solid fa-wand-magic-sparkles mr-1 text-purple-400"></i> Smart Cast</span>
+<span class="text-[9px] text-slate-500">MOBA directional aim</span>
+</button>
+<button class="p-2 rounded border border-app-border bg-app-base hover:bg-slate-800 text-slate-300 text-left font-medium flex flex-col gap-1 transition">
+<span class="text-[11px] font-bold"><i class="fa-solid fa-layer-group mr-1 text-amber-400"></i> Combo Macro</span>
+<span class="text-[9px] text-slate-500">Execute key sequence</span>
+</button>
+</div>
+<!-- Rapid fire clicks rate (conditional setting) -->
+<div class="bg-app-base p-2.5 rounded border border-app-border space-y-1.5">
+<div class="flex justify-between items-center text-[11px]">
+<span class="text-slate-400">Touch Hold Duration:</span>
+<span class="font-mono text-cyan-400">50 ms</span>
+</div>
+<input class="w-full h-1 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-cyan-400" max="500" min="10" type="range" value="50"/>
+</div>
+</div>
+<!-- Section 5: FPS Mouse Aim & Camera Sensitivity (Collapsible) -->
+<div class="pt-2 border-t border-app-border">
+<div class="flex items-center justify-between cursor-pointer py-1">
+<span class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+<i class="fa-solid fa-computer-mouse text-amber-400"></i>
+<span>FPS Mouse Look Config</span>
+</span>
+<i class="fa-solid fa-chevron-down text-[10px] text-slate-500"></i>
+</div>
+<div class="mt-2.5 space-y-2 bg-app-base p-2.5 rounded border border-app-border">
+<div class="flex justify-between text-[11px] text-slate-400 font-mono">
+<span>X-Sensitivity:</span>
+<span class="text-white">45%</span>
+</div>
+<input class="w-full h-1 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-amber-400" max="100" min="5" type="range" value="45"/>
+<div class="flex justify-between text-[11px] text-slate-400 font-mono pt-1">
+<span>Y-Sensitivity:</span>
+<span class="text-white">40%</span>
+</div>
+<input class="w-full h-1 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-amber-400" max="100" min="5" type="range" value="40"/>
+<div class="flex items-center justify-between pt-1 text-[11px]">
+<span class="text-slate-400">Mouse Lock Key:</span>
+<span class="font-mono bg-slate-800 px-2 py-0.5 rounded border border-slate-700 text-amber-300">~ (Tilde)</span>
+</div>
+</div>
+</div>
+</div>
+<!-- Panel Footer Actions -->
+<div class="p-3 bg-app-panel border-t border-app-border flex items-center gap-2">
+<button class="flex-1 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium border border-app-border transition">
+          Duplicate Key
+        </button>
+<button class="flex-1 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow transition">
+          Apply Key
+        </button>
+</div>
+</aside>
+<!-- END: Right Side Inspector Panel -->
+</main>
+<!-- END: Main Workspace Area -->
+<!-- BEGIN: Bottom Status & Telemetry Bar -->
+<footer class="h-7 bg-[#070b12] border-t border-app-border flex items-center justify-between px-3 text-[11px] font-mono text-slate-400 flex-shrink-0 z-50 select-none">
+<!-- Left: Connection Status -->
+<div class="flex items-center gap-4">
+<span class="flex items-center gap-1.5 text-slate-300">
+<span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+<span>Profile: <strong class="text-white font-normal">PUBG_FPS_v2.4</strong></span>
+</span>
+<span class="text-slate-700">|</span>
+<span>Total Mapped Nodes: <strong class="text-cyan-400 font-normal">14 Keys</strong></span>
+<span class="text-slate-700">|</span>
+<span>A/V Sync Skew: <strong class="text-slate-300 font-normal">-4.2 ms</strong></span>
+</div>
+<!-- Center/Right: Shortcuts & Fast HUD Toggles -->
+<div class="flex items-center gap-4">
+<span class="text-slate-500 hidden sm:inline"><kbd class="bg-slate-800 px-1 rounded text-slate-300 border border-slate-700">F10</kbd> Toggle Overlay</span>
+<span class="text-slate-500 hidden sm:inline"><kbd class="bg-slate-800 px-1 rounded text-slate-300 border border-slate-700">Ctrl+~</kbd> Mouse Lock</span>
+<span class="text-slate-700">|</span>
+<span class="text-emerald-400 flex items-center gap-1 font-semibold">
+<i class="fa-solid fa-shield-halved text-[10px]"></i> ADB Injection Engine Ready
+      </span>
+</div>
+</footer>
+<!-- END: Bottom Status & Telemetry Bar -->
+<!-- Interactive Mock Preview Scripts -->
+<script data-purpose="overlay-interactivity">
+    // Lightweight UI mock behavior for key selection demo
+    document.addEventListener('DOMContentLoaded', () => {
+      const keys = document.querySelectorAll('#keymapping-overlay-layer > div');
+      keys.forEach(node => {
+        node.addEventListener('click', (e) => {
+          // Highlight clicked element in console for prototype responsiveness
+          console.log('Selected key node for mapping properties editing');
+        });
+      });
+    });
+  </script>
+</body></html>

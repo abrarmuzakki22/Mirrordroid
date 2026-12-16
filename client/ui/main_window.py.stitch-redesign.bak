@@ -1,0 +1,1417 @@
+# client/ui/main_window.py
+# Modern dark-themed main application window for MirrorDroid.
+# Integrates VideoWidget, VideoThread, device controls, and latency/FPS telemetry.
+
+import logging
+import threading
+import time
+from typing import Callable, Optional, Tuple
+
+try:
+    from PySide6.QtCore import QByteArray, Qt, QThread, Signal, QTimer
+    from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeySequence
+    from PySide6.QtWidgets import (
+        QApplication,
+        QHBoxLayout,
+        QLabel,
+        QMainWindow,
+        QPushButton,
+        QStatusBar,
+        QToolBar,
+        QVBoxLayout,
+        QWidget,
+        QMessageBox,
+    )
+    PYSIDE_AVAILABLE = True
+except (ImportError, Exception):
+    PYSIDE_AVAILABLE = False
+    class Signal:
+        def __init__(self, *args, **kwargs): pass
+        def emit(self, *args, **kwargs): pass
+        def connect(self, slot): pass
+        def disconnect(self, *args): pass
+    class QThread:
+        pass
+    class QMainWindow:
+        pass
+
+from client.decoder import DecodedFrame, FramePipeline, H264Decoder
+from client.settings import SettingsManager
+from client.stream import VideoPacket, VideoStreamReader, VideoHandshake
+from client.ui.video_widget import VideoWidget
+
+logger = logging.getLogger("mirrordroid.ui")
+
+
+def _close_quietly(obj):
+    """Closes a socket-ish object, ignoring any teardown errors."""
+    if obj is None:
+        return
+    try:
+        obj.close()
+    except Exception:
+        pass
+
+
+MAIN_WINDOW_STYLE = """
+QMainWindow {
+    background-color: #0d1117;
+    color: #e6edf3;
+}
+
+QToolBar {
+    background-color: #161b22;
+    border-bottom: 1px solid #21262d;
+    padding: 6px 12px;
+    spacing: 8px;
+}
+
+QToolBar QLabel {
+    color: #c9d1d9;
+    font-size: 13px;
+}
+
+QToolBar::separator {
+    background-color: #30363d;
+    width: 1px;
+    margin: 4px 6px;
+}
+
+QLabel#badge {
+    background-color: #21262d;
+    border: 1px solid #30363d;
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-size: 12px;
+    color: #8b949e;
+}
+
+QLabel#device_title {
+    color: #58a6ff;
+    font-size: 13px;
+    font-weight: 600;
+    background-color: #1c2128;
+    border: 1px solid #30363d;
+    border-radius: 6px;
+    padding: 3px 10px;
+}
+
+QPushButton.nav-btn {
+    background-color: #21262d;
+    border: 1px solid #30363d;
+    border-radius: 6px;
+    color: #c9d1d9;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: 500;
+    min-height: 20px;
+}
+
+QPushButton.nav-btn:hover {
+    background-color: #30363d;
+    border-color: #58a6ff;
+    color: #ffffff;
+}
+
+QPushButton.nav-btn:pressed {
+    background-color: #161b22;
+    border-color: #1f6feb;
+}
+
+QPushButton.nav-btn:checked {
+    background-color: #1f6feb;
+    border: 1px solid #58a6ff;
+    color: #ffffff;
+}
+
+QStatusBar {
+    background-color: #161b22;
+    border-top: 1px solid #21262d;
+    color: #8b949e;
+    font-size: 12px;
+    padding: 4px 10px;
+}
+
+QStatusBar QPushButton {
+    background-color: #21262d;
+    border: 1px solid #30363d;
+    border-radius: 5px;
+    color: #c9d1d9;
+    padding: 2px 10px;
+    min-height: 18px;
+    font-size: 11px;
+    font-weight: 500;
+}
+
+QStatusBar QPushButton:hover {
+    background-color: #30363d;
+    border-color: #8b949e;
+    color: #ffffff;
+}
+
+QStatusBar QPushButton:checked {
+    background-color: #1f6feb;
+    border: 1px solid #58a6ff;
+    color: #ffffff;
+}
+
+/* Persistent FPS meter: lives in the status bar so it stays visible even when
+   the window title switches to reconnect text or the toolbar overflows. */
+QLabel#fps_badge {
+    background-color: #12281e;
+    border: 1px solid #238636;
+    border-radius: 5px;
+    color: #3fb950;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+QLabel#fps_badge[state="idle"] {
+    background-color: #21262d;
+    border: 1px solid #30363d;
+    color: #8b949e;
+}
+"""
+
+
+class VideoThread(QThread if PYSIDE_AVAILABLE else object):
+    """
+    Background worker thread that receives H.264 packets from the video socket,
+    decodes them via H264Decoder, and delivers DecodedFrame objects to the UI
+    via a thread-safe single-slot pipeline (newest-frame-wins).
+    """
+    frame_ready = Signal()
+    connection_lost = Signal(str)
+
+    def __init__(self, reader: VideoStreamReader, decoder: H264Decoder, parent=None):
+        if not PYSIDE_AVAILABLE:
+            raise RuntimeError("PySide6 is required for VideoThread")
+        super().__init__(parent)
+        self.reader = reader
+        self.decoder = decoder
+        self.pipeline = FramePipeline(maxsize=1)
+        self._running = True
+        self._frame_pending = False
+
+    def run(self):
+        logger.info("VideoThread started.")
+        try:
+            while self._running:
+                packet = self.reader.read_packet()
+                recv_time = time.perf_counter()
+                if packet is None:
+                    if self._running:
+                        self.connection_lost.emit(
+                            self.reader.last_error or "Video stream ended by server."
+                        )
+                    break
+
+                if not packet.data:
+                    # Heartbeat packet
+                    continue
+
+                # Decode the packet
+                frames = self.decoder.decode_packet(packet.data, packet.pts, recv_time)
+                for frame in frames:
+                    if not self._running:
+                        break
+                    # Push to single-item pipeline: drops any unconsumed stale frame instantly
+                    self.pipeline.push(frame)
+                    # Flow control: emit signal only if UI has consumed previous signal.
+                    # Prevents Qt cross-thread event queue from flooding and causing seconds of delay/freeze.
+                    if not self._frame_pending:
+                        self._frame_pending = True
+                        self.frame_ready.emit()
+
+        except Exception as e:
+            logger.exception("Exception in VideoThread read loop")
+            if self._running:
+                self.connection_lost.emit(str(e))
+        finally:
+            logger.info("VideoThread stopped.")
+
+    def stop(self):
+        """Signals thread to stop and unblocks the socket read."""
+        self._running = False
+        # Close the reader socket to unblock any pending recv() call
+        try:
+            if self.reader:
+                self.reader.close()
+        except Exception:
+            pass
+        # Wait for the thread to finish (up to 3 seconds)
+        if not self.wait(3000):
+            logger.warning("VideoThread did not stop within 3s, terminating")
+            self.terminate()
+            self.wait(1000)
+
+
+class AudioConnectWorker(QThread if PYSIDE_AVAILABLE else object):
+    """Background worker establishing audio stream handshake without blocking the GUI thread."""
+    connected = Signal(object, object)  # (AudioStreamReader, AudioHandshake)
+    failed = Signal(str)
+
+    def __init__(self, host: str, port: int, timeout: float = 3.5, parent=None):
+        if PYSIDE_AVAILABLE:
+            super().__init__(parent)
+        self.host = host
+        self.port = port
+        self.timeout = timeout
+
+    def run(self):
+        try:
+            from client.audio import AudioStreamReader
+            reader = AudioStreamReader(host=self.host, port=self.port)
+            handshake = reader.connect_and_read_handshake(timeout=self.timeout)
+            self.connected.emit(reader, handshake)
+        except Exception as e:
+            self.failed.emit(str(e))
+
+
+class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
+    """
+    Main application window displaying the live video feed with navigation toolbar,
+    status bar telemetry, and keyboard shortcuts.
+    """
+
+    reconnect_status = Signal(str)
+    reconnect_finished = Signal(bool, object, object, object, str)
+    usb_repair_finished = Signal(bool, str)
+    link_probe_finished = Signal(bool)
+
+    def __init__(self, handshake: VideoHandshake, reader: VideoStreamReader,
+                 controller=None, audio_reader=None, audio_handshake=None,
+                 reconnect_callback: Optional[Callable] = None,
+                 usb_repair_callback: Optional[Callable] = None,
+                 device_probe_callback: Optional[Callable[[], bool]] = None,
+                 max_reconnect_attempts: int = 0,
+                 serial: Optional[str] = None,
+                 adb: Optional[Any] = None,
+                 parent=None):
+        if not PYSIDE_AVAILABLE:
+            raise RuntimeError("PySide6 is required for MainWindow")
+        super().__init__(parent)
+
+        self.handshake = handshake
+        self.reader = reader
+        self.controller = controller
+        self.audio_reader = audio_reader
+        self.audio_handshake = audio_handshake
+        self.serial = serial
+        self.adb = adb
+        self.audio_thread = None
+        self.audio_player = None
+        self.decoder = H264Decoder()
+
+        # Automatic reconnection state
+        self.reconnect_callback = reconnect_callback
+        self.usb_repair_callback = usb_repair_callback
+        self.device_probe_callback = device_probe_callback
+        self.max_reconnect_attempts = max_reconnect_attempts
+        self.settings_manager = SettingsManager()
+        self._audio_expected = audio_reader is not None
+        self._reconnecting = False
+        self._stream_dead = False
+        self._closing = False
+        self._usb_fault = False
+        self._usb_repairing = False
+        self._link_probe_running = False
+        self._device_name = handshake.device_name
+        self._fps_badge_live: Optional[bool] = None
+        self.reconnect_status.connect(self._on_reconnect_status)
+        self.reconnect_finished.connect(self._on_reconnect_finished)
+        self.usb_repair_finished.connect(self._on_usb_repair_finished)
+        self.link_probe_finished.connect(self._on_link_probe_finished)
+
+        self.setStyleSheet(MAIN_WINDOW_STYLE)
+        self.setWindowTitle(f"MirrorDroid — {handshake.device_name}")
+
+        # Compute clean initial window size preserving aspect ratio (compact mobile proportions)
+        aspect = handshake.width / max(1, handshake.height)
+        screen_geo = QApplication.primaryScreen().availableGeometry() if QApplication.primaryScreen() else None
+        screen_h = screen_geo.height() if screen_geo else 900
+        screen_w = screen_geo.width() if screen_geo else 1600
+
+        if handshake.height >= handshake.width:
+            # Portrait: compact phone window (typically 380 - 440px wide)
+            initial_h = min(840, screen_h - 100)
+            initial_w = max(360, int(initial_h * aspect))
+        else:
+            # Landscape
+            initial_w = min(1000, screen_w - 100)
+            initial_h = max(450, int(initial_w / aspect))
+
+        if self.settings_manager.current.always_on_top:
+            self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
+        saved_geom = self.settings_manager.current.window_geometry
+        if saved_geom:
+            self.restoreGeometry(QByteArray(saved_geom))
+            # If restored geometry is maximized or overly wide for a portrait device, snap to compact
+            if self.isMaximized() or (handshake.height >= handshake.width and self.width() > 650):
+                if self.isMaximized():
+                    self.showNormal()
+                self.resize(initial_w, initial_h)
+        else:
+            self.resize(initial_w, initial_h)
+
+        self._init_ui()
+        self._init_video_pipeline()
+        self._init_audio_pipeline()
+
+        self._screen_power_off = False
+        self._stay_awake_applied = False
+        if self.settings_manager.current.stay_awake and self.serial:
+            self._stay_awake_applied = True
+            self.adb.set_stay_awake(self.serial, True)
+        if self.settings_manager.current.turn_screen_off:
+            QTimer.singleShot(1200, self._apply_initial_screen_off)
+
+        # Telemetry timer (updates title bar and status bar every 1s — reduced from 500ms for CPU savings)
+        self.telemetry_timer = QTimer(self)
+        self.telemetry_timer.timeout.connect(self._update_telemetry)
+        self.telemetry_timer.start(1000)
+
+    def _init_ui(self):
+        # Central video widget
+        self.video_widget = VideoWidget(self)
+        self.video_widget.set_device_dimensions(self.handshake.width, self.handshake.height)
+        s = self.settings_manager.current
+        self.video_widget.joystick_pos = [s.joystick_x, s.joystick_y]
+        if s.game_mode:
+            self.video_widget.set_game_mode(True)
+        if self.controller:
+            self.video_widget.control_manager = self.controller
+            if hasattr(self.controller, 'device_rotated_signal'):
+                self.controller.device_rotated_signal.connect(self._on_device_rotated)
+            if hasattr(self.controller, 'clipboard_received_signal'):
+                self.controller.clipboard_received_signal.connect(self._on_clipboard_synced)
+        # Auto-resize when video stream dimensions change (e.g. phone rotation)
+        self.video_widget.dimension_changed.connect(self._on_dimension_changed)
+        self.setCentralWidget(self.video_widget)
+
+        # Toolbar
+        self.toolbar = QToolBar("Controls", self)
+        self.toolbar.setMovable(False)
+        self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.toolbar)
+
+        # Device info label
+        self.device_label = QLabel(self._device_name)
+        self.device_label.setObjectName("device_title")
+        self.device_label.setToolTip(self._device_name)
+        self.toolbar.addWidget(self.device_label)
+
+        self.toolbar.addSeparator()
+
+        # Android navigation shortcuts. Back and Home stay outside the overflow
+        # menu even on the compact portrait window: they are the two most-used
+        # controls. The device label elides itself to make room.
+        self.back_btn = QPushButton("◀ Back")
+        self.back_btn.setProperty("class", "nav-btn")
+        self.back_btn.setToolTip("Back Button (Esc / Right-Click)")
+        self.back_btn.clicked.connect(self._on_back_clicked)
+        self.toolbar.addWidget(self.back_btn)
+
+        self.home_btn = QPushButton("● Home")
+        self.home_btn.setProperty("class", "nav-btn")
+        self.home_btn.setToolTip("Home Button (Home / Middle-Click)")
+        self.home_btn.clicked.connect(self._on_home_clicked)
+        self.toolbar.addWidget(self.home_btn)
+
+        self.app_switch_btn = QPushButton("■ Recent")
+        self.app_switch_btn.setProperty("class", "nav-btn")
+        self.app_switch_btn.setToolTip("Recent Apps (App Switch)")
+        self.app_switch_btn.clicked.connect(self._on_app_switch_clicked)
+        self.toolbar.addWidget(self.app_switch_btn)
+
+        self.toolbar.addSeparator()
+
+        # Utility actions
+        rotate_btn = QPushButton("⟳ Rotate")
+        rotate_btn.setProperty("class", "nav-btn")
+        rotate_btn.setToolTip("Rotate Screen (Ctrl+R)")
+        rotate_btn.clicked.connect(self._on_rotate_clicked)
+        self.toolbar.addWidget(rotate_btn)
+
+        power_btn = QPushButton("⚡ Power")
+        power_btn.setProperty("class", "nav-btn")
+        power_btn.setToolTip("Power Key (Ctrl+P)")
+        power_btn.clicked.connect(self._on_power_clicked)
+        self.toolbar.addWidget(power_btn)
+
+        vol_down_btn = QPushButton("🔉 Vol-")
+        vol_down_btn.setProperty("class", "nav-btn")
+        vol_down_btn.clicked.connect(self._on_vol_down_clicked)
+        self.toolbar.addWidget(vol_down_btn)
+
+        vol_up_btn = QPushButton("🔊 Vol+")
+        vol_up_btn.setProperty("class", "nav-btn")
+        vol_up_btn.clicked.connect(self._on_vol_up_clicked)
+        self.toolbar.addWidget(vol_up_btn)
+
+        # Audio Toggle / Mute button
+        self.mute_btn = QPushButton("🔊 Audio")
+        self.mute_btn.setProperty("class", "nav-btn")
+        self.mute_btn.setToolTip("Toggle Audio Streaming / Mute (Ctrl+M)")
+        self.mute_btn.clicked.connect(self._toggle_audio_mute)
+        self.toolbar.addWidget(self.mute_btn)
+
+        # Fit Window button: instantly fits the window to phone aspect ratio without black borders
+        fit_btn = QPushButton("⛶ Fit")
+        fit_btn.setProperty("class", "nav-btn")
+        fit_btn.setToolTip("Fit Window to Phone Aspect Ratio (Ctrl+0)")
+        fit_btn.clicked.connect(self.fit_to_phone)
+        self.toolbar.addWidget(fit_btn)
+
+        # Screen Power Saver (Cast with Screen Off)
+        self.screen_off_btn = QPushButton("🌙 Screen Off")
+        self.screen_off_btn.setProperty("class", "nav-btn")
+        self.screen_off_btn.setToolTip("Turn Phone Screen Off While Mirroring (Ctrl+O)")
+        self.screen_off_btn.clicked.connect(self._toggle_screen_power)
+        self.toolbar.addWidget(self.screen_off_btn)
+
+        # Game Mode (WASD virtual stick for games like Mobile Legends, PUBG, etc.)
+        self.game_mode_btn = QPushButton("🎮 Game (WASD)")
+        self.game_mode_btn.setCheckable(True)
+        self.game_mode_btn.setChecked(s.game_mode)
+        self.game_mode_btn.setProperty("class", "nav-btn")
+        self.game_mode_btn.setToolTip("Toggle WASD Game Controls (Ctrl+G) - Moves character in games with W/A/S/D")
+        self.game_mode_btn.clicked.connect(self._toggle_game_mode)
+        self.toolbar.addWidget(self.game_mode_btn)
+
+        # Remote PC (Stream & Control Laptop from Phone, LDPlayer Remote style)
+        self.remote_pc_btn = QPushButton("📡 Remote PC")
+        self.remote_pc_btn.setProperty("class", "nav-btn")
+        self.remote_pc_btn.setToolTip("Remote PC & Transmisi Layar ke Smartphone (LDPlayer Remote style)")
+        self.remote_pc_btn.clicked.connect(self._open_remote_pc)
+        self.toolbar.addWidget(self.remote_pc_btn)
+
+        # Spacer to push utility tools to right
+        spacer = QWidget()
+        spacer.setSizePolicy(
+            QWidget.sizePolicy(self).Policy.Expanding,
+            QWidget.sizePolicy(self).Policy.Preferred
+        )
+        self.toolbar.addWidget(spacer)
+
+        # Settings button
+        settings_btn = QPushButton("⚙ Settings")
+        settings_btn.setProperty("class", "nav-btn")
+        settings_btn.setToolTip("MirrorDroid Settings (Ctrl+,)")
+        settings_btn.clicked.connect(self._open_settings)
+        self.toolbar.addWidget(settings_btn)
+
+        # Help button
+        help_btn = QPushButton("❓ Help")
+        help_btn.setProperty("class", "nav-btn")
+        help_btn.setToolTip("Shortcuts & Help (F1)")
+        help_btn.clicked.connect(self._open_help)
+        self.toolbar.addWidget(help_btn)
+
+        # Resolution lives at the far right: on wide windows it is visible, and
+        # on the compact portrait window it folds into the overflow instead of
+        # pushing Back/Home out of view. The status message still shows it.
+        self.toolbar.addSeparator()
+        self.res_badge = QLabel(f"{self.handshake.width}x{self.handshake.height}")
+        self.res_badge.setObjectName("badge")
+        self.toolbar.addWidget(self.res_badge)
+
+        # Status Bar
+        self.status_bar = QStatusBar(self)
+        self.setStatusBar(self.status_bar)
+        self.status_bar.showMessage("Live view streaming active")
+
+        # Persistent FPS meter. The window title swaps in reconnect/disconnect
+        # text, so FPS used to vanish exactly when the user wanted to see it;
+        # this badge always stays put and only dims when frames stop.
+        self.fps_badge = QLabel("0.0 FPS")
+        self.fps_badge.setObjectName("fps_badge")
+        self.fps_badge.setProperty("state", "idle")
+        self.fps_badge.setToolTip("Live stream frame rate")
+        self.status_bar.addPermanentWidget(self.fps_badge)
+
+        # Repair USB surfaces only while the phone is missing from ADB. It
+        # restarts the Windows USB device node, which is the only host-side
+        # remedy for a WinUSB interface that stalls while the cable is plugged.
+        self.usb_repair_btn = QPushButton("🔧 Repair USB")
+        self.usb_repair_btn.setToolTip(
+            "Restart the phone's USB interface in Windows (asks for administrator "
+            "approval). Use when the cable is plugged in but ADB cannot see the phone."
+        )
+        self.usb_repair_btn.clicked.connect(self._on_usb_repair_clicked)
+        self.usb_repair_btn.setVisible(False)
+        self.status_bar.addPermanentWidget(self.usb_repair_btn)
+
+        # Pin toggle lives in the status bar so it stays visible even when the
+        # toolbar overflows on the compact portrait window.
+        self.pin_btn = QPushButton("📌 Pin")
+        self.pin_btn.setCheckable(True)
+        # Restore state before connecting so the initial setChecked does not
+        # fire the handler while the window is still being built.
+        self.pin_btn.setChecked(self.settings_manager.current.always_on_top)
+        self.pin_btn.setToolTip("Keep MirrorDroid on top of other windows (Ctrl+T)")
+        self.pin_btn.toggled.connect(self._toggle_always_on_top)
+        self.status_bar.addPermanentWidget(self.pin_btn)
+
+        # Fullscreen shortcuts (F11 and Ctrl+F)
+        for seq in ["F11", "Ctrl+F"]:
+            act = QAction(self)
+            act.setShortcut(QKeySequence(seq))
+            act.triggered.connect(self._toggle_fullscreen)
+            self.addAction(act)
+
+        # Help shortcut (F1)
+        help_action = QAction(self)
+        help_action.setShortcut(QKeySequence("F1"))
+        help_action.triggered.connect(self._open_help)
+        self.addAction(help_action)
+
+        # Settings shortcut (Ctrl+,)
+        settings_action = QAction(self)
+        settings_action.setShortcut(QKeySequence("Ctrl+,"))
+        settings_action.triggered.connect(self._open_settings)
+        self.addAction(settings_action)
+
+        # Fit Window shortcut (Ctrl+0)
+        fit_action = QAction(self)
+        fit_action.setShortcut(QKeySequence("Ctrl+0"))
+        fit_action.triggered.connect(self.fit_to_phone)
+        self.addAction(fit_action)
+
+        # Quit shortcut (Ctrl+Q)
+        quit_action = QAction(self)
+        quit_action.setShortcut(QKeySequence("Ctrl+Q"))
+        quit_action.triggered.connect(self.close)
+        self.addAction(quit_action)
+
+        # HUD toggle shortcut (Ctrl+H)
+        hud_action = QAction(self)
+        hud_action.setShortcut(QKeySequence("Ctrl+H"))
+        hud_action.triggered.connect(self._toggle_hud)
+        self.addAction(hud_action)
+
+        # Pin window shortcut (Ctrl+T)
+        pin_action = QAction(self)
+        pin_action.setShortcut(QKeySequence("Ctrl+T"))
+        pin_action.triggered.connect(self.pin_btn.toggle)
+        self.addAction(pin_action)
+
+        # Screen Power Saver shortcut (Ctrl+O)
+        screen_off_action = QAction(self)
+        screen_off_action.setShortcut(QKeySequence("Ctrl+O"))
+        screen_off_action.triggered.connect(self._toggle_screen_power)
+        self.addAction(screen_off_action)
+
+        # Game Mode (WASD) shortcut (Ctrl+G)
+        game_mode_action = QAction(self)
+        game_mode_action.setShortcut(QKeySequence("Ctrl+G"))
+        game_mode_action.triggered.connect(self._toggle_game_mode)
+        self.addAction(game_mode_action)
+
+        # Audio Mute shortcut (Ctrl+M)
+        audio_action = QAction(self)
+        audio_action.setShortcut(QKeySequence("Ctrl+M"))
+        audio_action.triggered.connect(self._toggle_audio_mute)
+        self.addAction(audio_action)
+
+        # Layout is only final after the first show; elide once it is.
+        QTimer.singleShot(0, self._fit_device_label)
+
+    def _init_video_pipeline(self):
+        """Starts background video decoding thread with zero-lag pipeline."""
+        self.decoder.initialize()
+        self.video_thread = VideoThread(self.reader, self.decoder, self)
+        self.video_thread.frame_ready.connect(self._on_video_frame)
+        self.video_thread.connection_lost.connect(self._on_connection_lost)
+        self.video_thread.start()
+
+    def _on_video_frame(self):
+        """Consumes the newest frame from the single-item pipeline."""
+        if not self.video_thread:
+            return
+        frame = self.video_thread.pipeline.get_nowait()
+        self.video_thread._frame_pending = False
+        if frame is None:
+            return
+        self.video_widget.update_frame(frame)
+        # If another newer frame arrived while updating, process immediately
+        if self.video_thread.pipeline.has_frame():
+            QTimer.singleShot(0, self._on_video_frame)
+
+    def _init_audio_pipeline(self):
+        """Starts background audio decoding and playback pipeline."""
+        if not self.audio_reader or not self.audio_handshake:
+            if hasattr(self, 'mute_btn'):
+                self.mute_btn.setText("🔇 Audio: OFF")
+            return
+        try:
+            from client.audio import AudioPlayer, AudioThread
+            self.audio_player = AudioPlayer(
+                sample_rate=self.audio_handshake.sample_rate,
+                channels=self.audio_handshake.channels,
+                parent=self
+            )
+            if hasattr(self, 'settings_manager'):
+                s = self.settings_manager.current
+                self.audio_player.set_volume(s.audio_volume)
+                self.audio_player.set_muted(s.audio_muted)
+            self.audio_thread = AudioThread(
+                self.audio_reader, self.audio_handshake, self.audio_player, parent=self
+            )
+            self.audio_thread.start()
+            if hasattr(self, 'mute_btn'):
+                is_muted = self.audio_player.is_muted()
+                self.mute_btn.setText("🔇 Audio: MUTED" if is_muted else "🔊 Audio: ON")
+            logger.info("Audio pipeline initialized and active.")
+        except Exception as e:
+            logger.warning(f"Failed to initialize audio pipeline: {e}")
+
+    def _toggle_audio_mute(self):
+        """
+        Toggles audio mute if running, or starts background audio connection if stopped.
+        Guaranteed zero GUI blocking / zero video freeze.
+        """
+        if self.audio_player and self.audio_thread and self.audio_thread.isRunning():
+            is_muted = not self.audio_player.is_muted()
+            self.audio_player.set_muted(is_muted)
+            if hasattr(self, 'mute_btn'):
+                self.mute_btn.setText("🔇 Audio: MUTED" if is_muted else "🔊 Audio: ON")
+            self.status_bar.showMessage("Audio muted on PC." if is_muted else "Audio unmuted on PC.", 3000)
+            return
+
+        # Audio is not currently running; start background connection asynchronously
+        self._start_audio_pipeline_async()
+
+    def _stop_audio_pipeline(self):
+        """Stops the audio thread, player, worker, and reader cleanly."""
+        if getattr(self, '_audio_worker', None) and self._audio_worker.isRunning():
+            try:
+                self._audio_worker.terminate()
+            except Exception:
+                pass
+            self._audio_worker = None
+        self._audio_connecting = False
+
+        if self.audio_thread:
+            try:
+                self.audio_thread.stop()
+            except Exception:
+                pass
+            self.audio_thread = None
+        if self.audio_player:
+            try:
+                self.audio_player.close()
+            except Exception:
+                pass
+            self.audio_player = None
+        if self.audio_reader:
+            try:
+                self.audio_reader.close()
+            except Exception:
+                pass
+            self.audio_reader = None
+
+    def _start_audio_pipeline_async(self):
+        """Asynchronously establishes audio connection in background without stalling GUI or video."""
+        if getattr(self, '_audio_connecting', False):
+            return
+        self._audio_connecting = True
+        if hasattr(self, 'mute_btn'):
+            self.mute_btn.setText("⏳ Audio...")
+            self.mute_btn.setEnabled(False)
+        self.status_bar.showMessage("Connecting to device audio stream...", 3000)
+
+        audio_host = "127.0.0.1"
+        if hasattr(self, 'serial') and self.serial and ":" in self.serial:
+            audio_host = self.serial.split(":")[0]
+
+        self._audio_worker = AudioConnectWorker(audio_host, 27185, timeout=3.5, parent=self)
+        self._audio_worker.connected.connect(self._on_audio_connected)
+        self._audio_worker.failed.connect(self._on_audio_failed)
+        self._audio_worker.start()
+
+    def _on_audio_connected(self, reader, handshake):
+        self._audio_connecting = False
+        if hasattr(self, 'mute_btn'):
+            self.mute_btn.setEnabled(True)
+            self.mute_btn.setText("🔊 Audio: ON")
+
+        self.audio_reader = reader
+        self.audio_handshake = handshake
+        try:
+            from client.audio import AudioPlayer, AudioThread
+            self.audio_player = AudioPlayer(
+                sample_rate=handshake.sample_rate,
+                channels=handshake.channels,
+                parent=self
+            )
+            if hasattr(self, 'settings_manager'):
+                s = self.settings_manager.current
+                self.audio_player.set_volume(s.audio_volume)
+                self.audio_player.set_muted(s.audio_muted)
+            self.audio_thread = AudioThread(
+                self.audio_reader, self.audio_handshake, self.audio_player, parent=self
+            )
+            self.audio_thread.start()
+            self.status_bar.showMessage("Audio streaming active.", 3000)
+            logger.info("Audio pipeline connected and running in background.")
+        except Exception as e:
+            logger.warning(f"Failed to start audio playback: {e}")
+            self.status_bar.showMessage(f"Audio playback error: {e}", 4000)
+            if hasattr(self, 'mute_btn'):
+                self.mute_btn.setText("🔇 Audio: OFF")
+
+    def _on_audio_failed(self, error: str):
+        self._audio_connecting = False
+        if hasattr(self, 'mute_btn'):
+            self.mute_btn.setEnabled(True)
+            self.mute_btn.setText("🔇 Audio: OFF")
+        self.status_bar.showMessage("Audio: Device audio stream not ready.", 4000)
+        logger.info(f"Background audio connect failed: {error}")
+
+    def _start_audio_pipeline(self) -> bool:
+        """Compatibility method: triggers background audio connection."""
+        self._start_audio_pipeline_async()
+        return True
+
+    def _update_telemetry(self):
+        """Updates window title, status bar, and the permanent FPS badge."""
+        fps = self.video_widget.fps
+        latency = self.video_widget.latency_ms
+        # The badge is refreshed in every state so FPS never disappears from
+        # the UI; it turns grey and falls to 0.0 only when frames truly stop.
+        self._update_fps_badge(fps, latency)
+
+        if self._reconnecting:
+            # The reconnect worker owns the status bar while retrying; a
+            # 1-second telemetry refresh would overwrite its progress here.
+            self.setWindowTitle(f"MirrorDroid — {self.handshake.device_name}  [Reconnecting…]")
+            return
+        if self._stream_dead:
+            self.setWindowTitle(f"MirrorDroid — {self.handshake.device_name}  [Disconnected]")
+            return
+
+        # Unstick safety check
+        if self.video_thread and self.video_thread._frame_pending:
+            self._on_video_frame()
+
+        av_sync_str = ""
+        if self.audio_thread and self.video_widget._current_frame:
+            v_pts = self.video_widget._current_frame.pts
+            a_pts = self.audio_thread.get_latest_pts()
+            if a_pts > 0 and v_pts > 0:
+                skew_ms = (v_pts - a_pts) / 1000.0
+                av_sync_str = f"  •  A/V Skew: {skew_ms:+.0f}ms"
+
+        self.setWindowTitle(
+            f"MirrorDroid — {self.handshake.device_name}  [{fps:.1f} FPS | {latency:.1f} ms{av_sync_str}]"
+        )
+        # FPS is already in the badge; keep the message short so it stays
+        # readable next to the badge on the compact window.
+        self.status_bar.showMessage(
+            f"{self.handshake.width}x{self.handshake.height}  •  "
+            f"Latency: {latency:.1f} ms"
+            f"{av_sync_str}  •  Ctrl+H HUD"
+        )
+
+    def _update_fps_badge(self, fps: float, latency: float):
+        self.fps_badge.setText(f"{fps:.1f} FPS")
+        live = fps > 0.0
+        if live != self._fps_badge_live:
+            self._fps_badge_live = live
+            self.fps_badge.setProperty("state", "live" if live else "idle")
+            self.fps_badge.style().unpolish(self.fps_badge)
+            self.fps_badge.style().polish(self.fps_badge)
+        self.fps_badge.setToolTip(
+            f"{fps:.1f} FPS · {latency:.1f} ms · "
+            f"{self.handshake.width}x{self.handshake.height}"
+        )
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit_device_label()
+
+    def _fit_device_label(self):
+        """Elides the device name so Back + Home stay out of the overflow menu."""
+        if not hasattr(self, "device_label") or not hasattr(self, "back_btn"):
+            return
+        spacing = 8
+        nav_w = self.back_btn.sizeHint().width() + self.home_btn.sizeHint().width()
+        if hasattr(self, "app_switch_btn") and self.app_switch_btn is not None:
+            nav_w += self.app_switch_btn.sizeHint().width() + spacing
+        reserved = 24 + 6 + nav_w + spacing * 4 + 24
+        available = max(30, self.width() - reserved)
+        fm = self.device_label.fontMetrics()
+        text = fm.elidedText(self._device_name, Qt.TextElideMode.ElideMiddle, available)
+        if text != self.device_label.text():
+            self.device_label.setText(text)
+
+    def _toggle_fullscreen(self):
+        if self.isFullScreen():
+            self.showNormal()
+            self.toolbar.show()
+        else:
+            self.showFullScreen()
+            self.toolbar.hide()
+
+    def _toggle_hud(self):
+        self.video_widget.show_hud = not self.video_widget.show_hud
+        self.video_widget.update()
+
+    def _toggle_always_on_top(self, enabled: bool):
+        was_fullscreen = self.isFullScreen()
+        was_maximized = self.isMaximized()
+        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, enabled)
+        # Changing window flags hides the window, so re-show it in its previous mode.
+        if was_fullscreen:
+            self.showFullScreen()
+            self.toolbar.hide()
+        elif was_maximized:
+            self.showMaximized()
+        else:
+            self.show()
+        self.raise_()
+        self.activateWindow()
+        self.settings_manager.current.always_on_top = enabled
+        self.settings_manager.save()
+        self.status_bar.showMessage(
+            "Window pinned on top" if enabled else "Window un-pinned", 3000
+        )
+
+    def _update_usb_repair_visibility(self):
+        self.usb_repair_btn.setVisible(
+            self.usb_repair_callback is not None and self._usb_fault
+        )
+
+    def _on_usb_repair_clicked(self):
+        if self._usb_repairing or self.usb_repair_callback is None:
+            return
+        self._usb_repairing = True
+        self.usb_repair_btn.setEnabled(False)
+        self.usb_repair_btn.setText("🔧 Repairing…")
+        self.status_bar.showMessage(
+            "Restarting the phone's USB interface — approve the Windows prompt…", 0
+        )
+        threading.Thread(
+            target=self._run_usb_repair,
+            name="mirrordroid-usb-repair",
+            daemon=True,
+        ).start()
+
+    def _run_usb_repair(self):
+        try:
+            ok, message = self.usb_repair_callback()
+        except Exception as e:
+            logger.warning(f"USB repair failed: {e}")
+            ok, message = False, "USB repair failed — re-plug the USB cable"
+        self.usb_repair_finished.emit(ok, message)
+
+    def _on_usb_repair_finished(self, ok: bool, message: str):
+        self._usb_repairing = False
+        self.usb_repair_btn.setEnabled(True)
+        self.usb_repair_btn.setText("🔧 Repair USB")
+        if self._closing:
+            return
+        logger.info(f"USB repair finished (ok={ok}): {message}")
+        self.status_bar.showMessage(message, 8000)
+        if ok:
+            # The reconnect worker polls ADB every few seconds and takes over
+            # from here; its next success hides this button.
+            self.usb_repair_btn.setVisible(False)
+            self._usb_fault = False
+
+    def _on_connection_lost(self, message: str):
+        """Handles an unexpected stream end: reconnect automatically when possible."""
+        if self._closing:
+            return
+        # A thread swapped out by a successful reconnect may still deliver a
+        # queued disconnect after the new stream is live. Ignoring it prevents
+        # a spurious second reconnect (and its overlay) on a healthy session.
+        source = self.sender()
+        if source is not None and source is not self.video_thread:
+            logger.info("Ignoring disconnect from a replaced video thread.")
+            return
+        logger.warning(f"Connection lost: {message}")
+        if self._reconnecting or self._stream_dead:
+            return
+        if not self.reconnect_callback:
+            self._stream_dead = True
+            _close_quietly(self.reader)
+            self.video_widget.show_overlay("Stream stopped")
+            QMessageBox.warning(self, "Disconnected", f"Video stream disconnected:\n{message}")
+            return
+
+        self._reconnecting = True
+        self._usb_fault = False
+        self._update_usb_repair_visibility()
+
+        # Free socket and worker thread immediately so ports (27183/27184) are not blocked during reconnect
+        if self.video_thread and self.video_thread.isRunning():
+            self.video_thread.stop()
+        if self.reader is not None:
+            _close_quietly(self.reader)
+            self.reader = None
+        if self.controller is not None:
+            _close_quietly(self.controller)
+            self.controller = None
+
+        # Do not claim the USB link is gone before ADB confirms it. A video
+        # socket can hiccup while the phone is still perfectly connected, and
+        # saying "USB link lost" in that case is exactly the false alarm users
+        # notice. The probe below upgrades the message only when ADB agrees.
+        self.video_widget.show_overlay("Reconnecting…")
+        self.status_bar.showMessage("Stream interrupted — checking the link…", 0)
+        if self.device_probe_callback is not None:
+            self._link_probe_running = True
+            threading.Thread(
+                target=self._probe_link_state,
+                name="mirrordroid-link-probe",
+                daemon=True,
+            ).start()
+        threading.Thread(
+            target=self._reconnect_worker,
+            name="mirrordroid-reconnect",
+            daemon=True,
+        ).start()
+
+    def _probe_link_state(self):
+        """Asks ADB whether the phone is still present, off the GUI thread."""
+        try:
+            connected = bool(self.device_probe_callback())
+        except Exception as e:
+            logger.info(f"Link probe failed: {e}")
+            connected = False
+        self.link_probe_finished.emit(connected)
+
+    def _on_link_probe_finished(self, connected: bool):
+        self._link_probe_running = False
+        if self._closing or not self._reconnecting:
+            return
+        if connected:
+            # ADB still sees the phone: this is a stream/server restart, not a
+            # cable fault, so keep the USB repair button hidden.
+            self.status_bar.showMessage(
+                "Phone connected — restarting stream…", 0
+            )
+            return
+        if self.usb_repair_callback is not None:
+            self._usb_fault = True
+            self._update_usb_repair_visibility()
+            self.video_widget.show_overlay("USB link lost — re-plug or Repair USB")
+            self.status_bar.showMessage(
+                "Phone not visible via ADB — use Repair USB", 0
+            )
+        else:
+            self._usb_fault = False
+            self._update_usb_repair_visibility()
+            self.video_widget.show_overlay("Wi-Fi link lost — reconnecting…")
+            self.status_bar.showMessage(
+                "Phone disconnected from Wi-Fi — retrying connection…", 0
+            )
+
+    def _reconnect_worker(self):
+        """Runs blocking reconnect attempts off the GUI thread.
+
+        With the default max_reconnect_attempts=0 the loop never gives up:
+        a phone that disappears from USB can take any amount of time to be
+        replugged, and the session resumes as soon as ADB sees it again.
+        """
+        last_error = "connection lost"
+        attempt = 0
+        while not self._closing:
+            attempt += 1
+            logger.info(f"Reconnect attempt {attempt}...")
+            self.reconnect_status.emit(f"Reconnecting… (attempt {attempt})")
+            try:
+                reader, handshake, controller = self.reconnect_callback()
+            except Exception as e:
+                last_error = str(e) or e.__class__.__name__
+                logger.warning(f"Reconnect attempt {attempt} failed: {last_error}")
+                lowered = last_error.lower()
+                if ("not visible" in lowered or "usb" in lowered
+                        or "offline" in lowered):
+                    if attempt >= 4:
+                        message = "USB link lost — re-plug or Repair USB"
+                    else:
+                        message = "USB link lost — retrying automatically…"
+                    self.reconnect_status.emit(message)
+                else:
+                    self.reconnect_status.emit(f"Retrying — {last_error} (attempt {attempt})")
+                if self.max_reconnect_attempts and attempt >= self.max_reconnect_attempts:
+                    break
+                delay_end = time.time() + min(1.0 + attempt, 5.0)
+                while time.time() < delay_end and not self._closing:
+                    time.sleep(0.2)
+                continue
+
+            if self._closing:
+                _close_quietly(reader)
+                _close_quietly(controller)
+                return
+
+            self.reconnect_finished.emit(True, reader, handshake, controller, "")
+            return
+
+        if not self._closing:
+            self.reconnect_finished.emit(False, None, None, None, last_error)
+
+    def _on_reconnect_status(self, message: str):
+        """Shows reconnect progress while the worker thread is retrying."""
+        if not self._reconnecting or self._closing:
+            return
+        self.status_bar.showMessage(message, 0)
+        if "usb link lost" in message.lower():
+            self.video_widget.show_overlay(message)
+            self._usb_fault = True
+            self._update_usb_repair_visibility()
+
+    def _on_reconnect_finished(self, success: bool, reader, handshake, controller, error: str):
+        """Applies a successful reconnect or reports failure (GUI thread)."""
+        self._reconnecting = False
+        self._link_probe_running = False
+        if self._closing:
+            if success:
+                _close_quietly(reader)
+                _close_quietly(controller)
+            return
+
+        if not success:
+            logger.error(f"Automatic reconnection failed: {error}")
+            self._stream_dead = True
+            self._usb_fault = False
+            self._update_usb_repair_visibility()
+            _close_quietly(self.reader)
+            self.video_widget.show_overlay("Disconnected — stream lost")
+            self.status_bar.showMessage("Disconnected — could not reconnect.", 0)
+            QMessageBox.warning(
+                self, "Disconnected",
+                "The video stream disconnected and automatic reconnection failed:\n"
+                f"{error}\n\n"
+                "Check the USB cable, keep the phone unlocked, then restart MirrorDroid."
+            )
+            return
+
+        # Swap out the dead pipeline for the reconnected one.
+        old_thread = self.video_thread
+        if old_thread and old_thread.isRunning():
+            old_thread.stop()
+        old_controller = self.controller
+        if old_controller is not None and old_controller is not controller:
+            _close_quietly(old_controller)
+
+        old_reader = self.reader
+        self.reader = reader
+        self.handshake = handshake
+        self.controller = controller
+        if old_reader is not None and old_reader is not reader:
+            _close_quietly(old_reader)
+        self.video_widget.control_manager = controller
+        if controller is not None:
+            if hasattr(controller, 'device_rotated_signal'):
+                controller.device_rotated_signal.connect(self._on_device_rotated)
+            if hasattr(controller, 'clipboard_received_signal'):
+                controller.clipboard_received_signal.connect(self._on_clipboard_synced)
+
+        self._device_name = handshake.device_name
+        self.device_label.setToolTip(self._device_name)
+        self._fit_device_label()
+        self.res_badge.setText(f"{handshake.width}x{handshake.height}")
+        self.video_widget.set_device_dimensions(handshake.width, handshake.height)
+
+        self.decoder.close()
+        self.decoder = H264Decoder()
+        self._stream_dead = False
+        self._init_video_pipeline()
+
+        if self._audio_expected:
+            self._stop_audio_pipeline()
+            self._start_audio_pipeline()
+
+        self.video_widget.clear_overlay()
+        self._usb_fault = False
+        self._update_usb_repair_visibility()
+        self.status_bar.showMessage("Reconnected — live stream resumed.", 5000)
+        logger.info("Reconnected to device successfully.")
+
+    def _on_back_clicked(self):
+        if self.controller:
+            try:
+                self.controller.press_back()
+            except Exception as e:
+                logger.error(f"Failed to send back key: {e}")
+
+    def _on_home_clicked(self):
+        if self.controller:
+            try:
+                self.controller.press_home()
+            except Exception as e:
+                logger.error(f"Failed to send home key: {e}")
+
+    def _on_app_switch_clicked(self):
+        if self.controller:
+            try:
+                self.controller.press_recents()
+            except Exception as e:
+                logger.error(f"Failed to send app switch: {e}")
+
+    def _on_power_clicked(self):
+        if self.controller:
+            try:
+                self.controller.press_power()
+            except Exception as e:
+                logger.error(f"Failed to send power key: {e}")
+
+    def _on_vol_down_clicked(self):
+        if self.controller:
+            try:
+                self.controller.press_volume_down()
+            except Exception as e:
+                logger.error(f"Failed to send volume down: {e}")
+
+    def _on_vol_up_clicked(self):
+        if self.controller:
+            try:
+                self.controller.press_volume_up()
+            except Exception as e:
+                logger.error(f"Failed to send volume up: {e}")
+
+    def _on_rotate_clicked(self):
+        if self.controller:
+            try:
+                self.controller.rotate_device()
+                self.status_bar.showMessage("Rotation command sent to device...", 3000)
+            except Exception as e:
+                logger.error(f"Failed to send rotate: {e}")
+
+    def _apply_initial_screen_off(self):
+        """Turns phone screen off when Cast with Screen Off is enabled in settings."""
+        if self._closing or self._reconnecting or not self.controller:
+            return
+        self._screen_power_off = True
+        self.controller.set_screen_power_mode(0)  # 0 = OFF
+        if hasattr(self, 'screen_off_btn'):
+            self.screen_off_btn.setText("☀️ Screen On")
+            self.screen_off_btn.setToolTip("Turn Phone Screen On (Ctrl+O)")
+        self.status_bar.showMessage("Cast with Screen Off active (Phone screen is powered off)", 4000)
+
+    def _toggle_screen_power(self):
+        """Toggles phone screen power (0 = OFF, 2 = NORMAL) while keeping video mirroring alive."""
+        if not self.controller:
+            return
+        self._screen_power_off = not self._screen_power_off
+        mode = 0 if self._screen_power_off else 2
+        self.controller.set_screen_power_mode(mode)
+        if hasattr(self, 'screen_off_btn'):
+            if self._screen_power_off:
+                self.screen_off_btn.setText("☀️ Screen On")
+                self.screen_off_btn.setToolTip("Turn Phone Screen On (Ctrl+O)")
+                self.status_bar.showMessage("Phone screen turned OFF (Power Saver mode)", 3000)
+            else:
+                self.screen_off_btn.setText("🌙 Screen Off")
+                self.screen_off_btn.setToolTip("Turn Phone Screen Off While Mirroring (Ctrl+O)")
+                self.status_bar.showMessage("Phone screen turned ON", 3000)
+
+    def _toggle_game_mode(self):
+        """Toggles WASD virtual analog game controls (like BlueStacks / LDPlayer)."""
+        new_state = not self.video_widget.game_mode_enabled
+        self.video_widget.set_game_mode(new_state)
+        if hasattr(self, 'game_mode_btn'):
+            self.game_mode_btn.setChecked(new_state)
+        if new_state:
+            self.status_bar.showMessage("🎮 Game Mode Enabled: Move character with W/A/S/D! Shift+Drag to reposition joystick.", 4500)
+        else:
+            self.status_bar.showMessage("Game Mode Disabled", 2500)
+
+    def _on_device_rotated(self, width: int, height: int):
+        """Called when the server sends a DEVICE_ROTATED reverse message."""
+        logger.info(f"Device rotation notification: {width}x{height}")
+        self.handshake.width = width
+        self.handshake.height = height
+        self.res_badge.setText(f"{width}x{height}")
+        self.video_widget.set_device_dimensions(width, height)
+        self._resize_for_aspect(width, height)
+
+    def _on_dimension_changed(self, width: int, height: int):
+        """Called when the actual decoded frame dimensions change (auto-detection)."""
+        logger.info(f"Frame dimension change detected: {width}x{height}")
+        self.handshake.width = width
+        self.handshake.height = height
+        self.res_badge.setText(f"{width}x{height}")
+        self._resize_for_aspect(width, height)
+
+    def fit_to_phone(self):
+        """Snaps the window to fit the phone display snugly without giant black borders."""
+        if self.isMaximized():
+            self.showNormal()
+        aspect = self.handshake.width / max(1, self.handshake.height)
+        screen = QApplication.primaryScreen().availableGeometry() if QApplication.primaryScreen() else None
+        screen_h = screen.height() if screen else 900
+        screen_w = screen.width() if screen else 1600
+
+        if self.handshake.height >= self.handshake.width:
+            target_h = min(840, screen_h - 100)
+            target_w = max(360, int(target_h * aspect))
+        else:
+            target_w = min(1000, screen_w - 100)
+            target_h = max(450, int(target_w / aspect))
+        self.resize(target_w, target_h)
+        self.status_bar.showMessage("Window fitted to device aspect ratio.", 2500)
+
+    def _resize_for_aspect(self, dev_width: int, dev_height: int):
+        """Resizes the window to fit the new device aspect ratio."""
+        if self.isFullScreen():
+            return  # Don't resize in fullscreen
+        aspect = dev_width / max(1, dev_height)
+        current_h = self.height()
+        current_w = self.width()
+        # Keep the larger dimension and compute the other
+        if dev_width > dev_height:
+            # Landscape: keep height, compute width
+            new_h = min(current_h, 600)
+            new_w = int(new_h * aspect)
+            if new_w < 640:
+                new_w = 640
+                new_h = int(new_w / aspect)
+        else:
+            # Portrait: keep width, compute height
+            new_w = min(current_w, 420)
+            new_h = int(new_w / aspect)
+            if new_h < 400:
+                new_h = 400
+                new_w = int(new_h * aspect)
+        self.resize(max(360, new_w), max(400, new_h))
+        self.status_bar.showMessage(
+            f"Display rotated: {dev_width}x{dev_height}", 3000
+        )
+
+    def _on_clipboard_synced(self, text: str):
+        preview = text[:25] + "..." if len(text) > 25 else text
+        self.status_bar.showMessage(f"📋 Device clipboard synced: \"{preview}\"", 3000)
+
+    def _open_settings(self):
+        """Opens the Settings dialog."""
+        from client.ui.settings_dialog import SettingsDialog
+        dlg = SettingsDialog(manager=self.settings_manager, parent=self)
+        dlg.settings_saved.connect(self._on_settings_saved)
+        dlg.exec()
+
+    def _on_settings_saved(self, settings):
+        """Applies updated settings immediately where applicable."""
+        if settings.audio_enabled:
+            if not self.audio_thread or not getattr(self.audio_thread, '_running', False):
+                self._start_audio_pipeline()
+        else:
+            if self.audio_thread:
+                self._stop_audio_pipeline()
+
+        if self.audio_player:
+            self.audio_player.set_volume(settings.audio_volume)
+            self.audio_player.set_muted(settings.audio_muted)
+        if hasattr(self, 'mute_btn'):
+            if not settings.audio_enabled:
+                self.mute_btn.setText("🔈 Audio: OFF")
+            elif settings.audio_muted:
+                self.mute_btn.setText("🔇 Audio: MUTED")
+            else:
+                self.mute_btn.setText("🔊 Audio: ON")
+        self.status_bar.showMessage("Preferences updated and saved.", 3000)
+
+    def _open_remote_pc(self):
+        """Opens the Remote PC Transmission & Cloud Access dialog."""
+        from client.ui.remote_dialog import RemotePcDialog
+        dlg = RemotePcDialog(parent=self)
+        dlg.exec()
+
+    def _open_help(self):
+        """Opens the Shortcuts & Help dialog."""
+        from client.ui.help_dialog import HelpDialog
+        dlg = HelpDialog(parent=self)
+        dlg.exec()
+
+    def closeEvent(self, event):
+        """Ensures clean shutdown of video thread, controller, decoder, and saves geometry."""
+        self._closing = True
+        logger.info("MainWindow closing, shutting down pipelines...")
+        self.telemetry_timer.stop()
+
+        # Save window geometry & game settings
+        if hasattr(self, 'settings_manager'):
+            try:
+                self.settings_manager.current.window_geometry = bytes(self.saveGeometry())
+                if hasattr(self, 'video_widget'):
+                    self.settings_manager.current.game_mode = self.video_widget.game_mode_enabled
+                    self.settings_manager.current.joystick_x = self.video_widget.joystick_pos[0]
+                    self.settings_manager.current.joystick_y = self.video_widget.joystick_pos[1]
+                if hasattr(self, 'serial') and self.serial:
+                    self.settings_manager.current.last_serial = self.serial
+                    if ":" in self.serial:
+                        self.settings_manager.current.last_wifi_ip = self.serial
+                self.settings_manager.save()
+            except Exception as e:
+                logger.warning(f"Failed to save window geometry/settings: {e}")
+
+        # Restore phone screen power if it was turned off during mirror
+        if getattr(self, '_screen_power_off', False) and self.controller:
+            try:
+                self.controller.set_screen_power_mode(2)  # 2 = NORMAL
+                logger.info("Restored phone screen power to NORMAL on exit.")
+            except Exception:
+                pass
+
+        # Restore stay awake setting
+        if getattr(self, '_stay_awake_applied', False) and hasattr(self, 'adb') and self.serial:
+            try:
+                self.adb.set_stay_awake(self.serial, False)
+            except Exception:
+                pass
+
+        # Stop audio first (independent of video)
+        if hasattr(self, 'audio_thread') and self.audio_thread:
+            try:
+                self.audio_thread.stop()
+            except Exception:
+                pass
+        if hasattr(self, 'audio_player') and self.audio_player:
+            try:
+                self.audio_player.close()
+            except Exception:
+                pass
+
+        # Stop video thread (this also closes the video reader socket)
+        if hasattr(self, 'video_thread'):
+            try:
+                self.video_thread.stop()
+            except Exception:
+                pass
+
+        # Close decoder
+        if hasattr(self, 'decoder'):
+            try:
+                self.decoder.close()
+            except Exception:
+                pass
+
+        # Close control manager
+        if self.controller and hasattr(self.controller, 'close'):
+            try:
+                self.controller.close()
+            except Exception:
+                pass
+
+        # Close audio reader (if not already closed by audio thread)
+        if hasattr(self, 'audio_reader') and self.audio_reader:
+            try:
+                self.audio_reader.close()
+            except Exception:
+                pass
+
+        # Close video reader (if not already closed by video thread)
+        if self.reader:
+            try:
+                self.reader.close()
+            except Exception:
+                pass
+
+        logger.info("MainWindow cleanup complete.")
+        super().closeEvent(event)
+        QApplication.quit()

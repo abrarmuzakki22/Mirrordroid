@@ -1,0 +1,14 @@
+{
+  "name": "mirrordroid-signaling",
+  "version": "1.0.0",
+  "description": "MirrorDroid WebRTC Signaling Server with Google Auth and Web Mobile Receiver",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "google-auth-library": "^9.14.0",
+    "ws": "^8.18.0"
+  }
+}
+
