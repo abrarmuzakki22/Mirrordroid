@@ -997,9 +997,9 @@ async def run_sender(
                                 return None
                             return base64.b64encode(data_bytes).decode('ascii')
 
-                    min_fps = 5.0
-                    max_fps = 16.0
-                    relay_fps = 12.0
+                    min_fps = 6.0
+                    max_fps = 24.0
+                    relay_fps = 18.0
                     frame_seq = 0
                     consecutive_timeouts = 0
 

@@ -94,14 +94,9 @@ class H264Decoder:
                 except Exception:
                     pass
             
-            # Zero-latency FFmpeg decoder options
+            # Zero-latency FFmpeg decoder options (thread_count=2 with SLICE avoids frame-buffering delay)
             try:
-                self._codec_context.options = {
-                    'flags': 'low_delay',
-                    'fflags': 'nobuffer',
-                    'tune': 'zerolatency',
-                    'threads': '2',
-                }
+                self._codec_context.thread_count = 2
             except Exception:
                 pass
 
@@ -162,7 +157,7 @@ class H264Decoder:
                     # Convert AVFrame to RGB24 format
                     rgb_frame = frame.to_rgb()
                     convert_now = time.perf_counter()
-                    
+
                     # Zero-copy memoryview directly on RGB plane
                     plane = rgb_frame.planes[0]
                     raw_bytes = memoryview(plane)

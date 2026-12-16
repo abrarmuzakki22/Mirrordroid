@@ -263,13 +263,18 @@ class VideoWidget(QWidget if PYSIDE_AVAILABLE else object):
             self._frame_count = 0
             self._last_fps_calc_time = now
 
-        # Create QImage from RGB buffer
+        # Create QImage from buffer (prefer 32-bit RGBA8888 to avoid CPU 24->32-bit conversion during paint)
+        img_format = (
+            QImage.Format.Format_RGBA8888
+            if frame.linesize >= frame.width * 4
+            else QImage.Format.Format_RGB888
+        )
         image = QImage(
             frame.data,
             frame.width,
             frame.height,
             frame.linesize,
-            QImage.Format.Format_RGB888,
+            img_format,
         )
 
         self._current_image = image
