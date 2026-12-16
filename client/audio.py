@@ -361,8 +361,8 @@ class AudioPlayer(QObject if PYSIDE_AUDIO_AVAILABLE else object):
 
         bytes_per_sample = 4 if self._conversion_mode in ("float", "int32") else 2
         buffer_bytes = max(
-            int((target_format.sampleRate() * target_format.channelCount() * bytes_per_sample) * 0.150),
-            16384
+            int((target_format.sampleRate() * target_format.channelCount() * bytes_per_sample) * 0.060),
+            8192
         )
         self._sink.setBufferSize(buffer_bytes)
         self._sink.setVolume(0.0 if self._muted else self._volume)
@@ -443,11 +443,11 @@ class AudioPlayer(QObject if PYSIDE_AUDIO_AVAILABLE else object):
 
             self._pending_buffer.extend(converted)
 
-            # Cap pending buffer to ~300ms to avoid memory buildup if audio device is stalled
+            # Cap pending buffer to ~100ms to keep audio tightly synced with video
             if self._target_format:
                 bytes_per_sample = 4 if self._conversion_mode in ("float", "int32") else 2
                 bytes_per_sec = self._target_format.sampleRate() * self._target_format.channelCount() * bytes_per_sample
-                max_pending = int(bytes_per_sec * 0.3)
+                max_pending = int(bytes_per_sec * 0.1)
                 if len(self._pending_buffer) > max_pending:
                     del self._pending_buffer[:len(self._pending_buffer) - max_pending]
 
@@ -532,7 +532,7 @@ class AudioJitterBuffer:
     Holds ~50-80ms of audio before starting playback. If Wi-Fi lag causes packets
     to buffer past 120ms, drops oldest packets to maintain low latency and A/V sync.
     """
-    def __init__(self, target_delay_ms: float = 60.0, max_delay_ms: float = 120.0,
+    def __init__(self, target_delay_ms: float = 25.0, max_delay_ms: float = 60.0,
                  sample_rate: int = 48000, channels: int = 2):
         self.bytes_per_ms = (sample_rate * channels * 2) // 1000
         self.target_bytes = int(target_delay_ms * self.bytes_per_ms)

@@ -426,15 +426,18 @@ class ScreenCaptureTrack(VideoStreamTrack):
 
         pts, time_base = await self.next_timestamp()
 
-        # Capture raw frame buffer (BGRA) and convert/scale directly in C (libswscale) to YUV420P
-        frame = None
-        try:
+        def _capture_and_reformat():
             img_np = self.grab_raw_np()
             if img_np is None:
                 raise RuntimeError("No capturer available")
-
             raw_frame = VideoFrame.from_ndarray(img_np, format="bgra")
-            frame = raw_frame.reformat(width=self.stream_width, height=self.stream_height, format="yuv420p")
+            return raw_frame.reformat(width=self.stream_width, height=self.stream_height, format="yuv420p")
+
+        # Capture raw frame buffer (BGRA) and convert/scale in executor so asyncio RTP sending is never stalled
+        frame = None
+        try:
+            loop = asyncio.get_running_loop()
+            frame = await loop.run_in_executor(None, _capture_and_reformat)
             self._last_good_frame = frame
             self._consecutive_errors = 0
         except Exception as e:
