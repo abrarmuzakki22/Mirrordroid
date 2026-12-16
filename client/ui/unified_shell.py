@@ -5,6 +5,7 @@
 import logging
 import os
 import sys
+import threading
 from typing import Any, Callable, Optional
 
 from PySide6.QtCore import Qt, QTimer, QIODevice
@@ -382,13 +383,22 @@ class UnifiedWorkspaceWindow(QMainWindow):
         """If exactly one ready ADB device is already attached at startup, attach Screen HP automatically."""
         if self._phone_widget is not None:
             return
-        try:
-            devices = self.adb.list_devices(auto_recover=False)
-            ready = [d for d in devices if d.state == DeviceState.DEVICE or getattr(d.state, "value", "") == "device"]
-            if len(ready) == 1 and self._connect_phone_fn:
-                self._launch_phone_session(ready[0].serial, extra_serials=[])
-        except Exception as e:
-            logger.debug(f"Single-phone auto check skipped: {e}")
+
+        def _probe():
+            try:
+                devices = self.adb.list_devices(auto_recover=False)
+                ready = [d for d in devices if d.state == DeviceState.DEVICE or getattr(d.state, "value", "") == "device"]
+                if len(ready) == 1 and self._connect_phone_fn:
+                    serial = ready[0].serial
+                    QTimer.singleShot(0, self, lambda s=serial: self._launch_if_idle(s))
+            except Exception as e:
+                logger.debug(f"Single-phone auto check skipped: {e}")
+
+        threading.Thread(target=_probe, daemon=True).start()
+
+    def _launch_if_idle(self, serial: str):
+        if self._phone_widget is None:
+            self._launch_phone_session(serial, extra_serials=[])
 
     def _on_picker_connect(self, picker: DevicePicker):
         if picker.is_open_all_requested and getattr(picker, "all_ready_devices", None):

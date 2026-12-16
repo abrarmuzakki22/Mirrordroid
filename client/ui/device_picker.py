@@ -220,6 +220,7 @@ class DevicePicker(QDialog if PYSIDE_AVAILABLE else object):
         self.is_demo_requested: bool = False
         self.is_dual_screen_requested: bool = False
         self.is_open_all_requested: bool = False
+        self._refresh_in_flight: bool = False
 
         if self.embedded:
             self.setWindowFlags(Qt.WindowType.Widget)
@@ -231,7 +232,13 @@ class DevicePicker(QDialog if PYSIDE_AVAILABLE else object):
         self.setStyleSheet(DARK_THEME_STYLE)
 
         self._init_ui()
-        self.refresh_devices()
+        try:
+            initial_devices = self.adb.list_devices(auto_recover=False)
+        except Exception:
+            initial_devices = []
+        self._apply_devices_list(initial_devices, force=True)
+        if not initial_devices:
+            QTimer.singleShot(50, self, lambda: self.refresh_devices(auto_recover=True))
 
         # Poll for device connections every 2 seconds while the dialog is visible.
         # The timer MUST be stopped once the dialog is hidden: a still-running poll
@@ -557,11 +564,25 @@ class DevicePicker(QDialog if PYSIDE_AVAILABLE else object):
                 QTimer.singleShot(150, self._on_scan_lan)
 
     def refresh_devices(self, force: bool = False, auto_recover: bool = True):
-        """Scans for ADB devices and updates the list with auto USB recovery."""
-        try:
-            new_devices = self.adb.list_devices(auto_recover=auto_recover)
-        except Exception:
-            new_devices = []
+        """Scans for ADB devices asynchronously off the UI thread to keep screen/menu switches instant."""
+        if self._refresh_in_flight and not force:
+            return
+        self._refresh_in_flight = True
+
+        def _worker():
+            try:
+                new_devices = self.adb.list_devices(auto_recover=auto_recover)
+            except Exception:
+                new_devices = []
+            try:
+                QTimer.singleShot(0, self, lambda devs=new_devices, f=force: self._apply_devices_list(devs, force=f))
+            except RuntimeError:
+                pass
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _apply_devices_list(self, new_devices: list, force: bool = False):
+        self._refresh_in_flight = False
 
         # Avoid flickering only if devices are present and serials haven't changed
         old_serials = [(d.serial, getattr(d.state, 'value', str(d.state))) for d in self._devices]
@@ -676,8 +697,9 @@ class DevicePicker(QDialog if PYSIDE_AVAILABLE else object):
                 self.dual_screen_btn.setEnabled(True)
 
             if ":" in dev.serial:
-                self.settings_manager.current.last_wifi_ip = dev.serial
-                self.settings_manager.save()
+                if self.settings_manager.current.last_wifi_ip != dev.serial:
+                    self.settings_manager.current.last_wifi_ip = dev.serial
+                    self.settings_manager.save()
                 if not self.ip_input.hasFocus():
                     self.ip_input.setText(dev.serial)
                 self.switch_wifi_btn.setText("⌁ Connected via Wi-Fi (LAN)")
