@@ -94,9 +94,9 @@ class H264Decoder:
                 except Exception:
                     pass
             
-            # Zero-latency FFmpeg decoder options (thread_count=2 with SLICE avoids frame-buffering delay)
+            # Zero-latency FFmpeg decoder options (thread_count=1 avoids slice-thread wakeup overhead)
             try:
-                self._codec_context.thread_count = 2
+                self._codec_context.thread_count = 1
             except Exception:
                 pass
 

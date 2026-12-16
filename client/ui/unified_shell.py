@@ -322,6 +322,7 @@ class UnifiedWorkspaceWindow(QMainWindow):
         if clamped == self.stack.currentIndex():
             self.btn_mode_phone.setChecked(clamped == 0)
             self.btn_mode_laptop.setChecked(clamped == 1)
+            self._update_top_bar_visibility()
             return
         self.stack.setUpdatesEnabled(False)
         try:

@@ -2047,7 +2047,14 @@ class RemotePcDialog(QDialog if PYSIDE_AVAILABLE else object):
         if self._global_url:
             self._sync_global_url_to_server(self._global_url)
             self._publish_rendezvous(self._global_url)
-            threading.Thread(target=self._push_adb_sync, args=(self._global_url, True), daemon=True).start()
+            now_adb = time.time()
+            if (
+                getattr(self, "_last_adb_sync_url", None) != self._global_url
+                or (now_adb - getattr(self, "_last_adb_sync_time", 0.0)) >= 120.0
+            ):
+                self._last_adb_sync_url = self._global_url
+                self._last_adb_sync_time = now_adb
+                threading.Thread(target=self._push_adb_sync, args=(self._global_url, True), daemon=True).start()
 
         api_base = self._get_api_base()
         dev_id = self.input_device_id.text().strip() or f"LAPTOP-{socket.gethostname().upper()}"
