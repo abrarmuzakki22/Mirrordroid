@@ -124,9 +124,7 @@ def get_python_path() -> str:
 
 def get_component_paths() -> Tuple[str, str]:
     """Locates signaling_dir and sender_dir across dev and bundled environments."""
-    candidates = [
-        r"D:\mirrordroid",
-    ]
+    candidates = []
     if hasattr(sys, "_MEIPASS"):
         candidates.append(sys._MEIPASS)
         candidates.append(os.path.join(sys._MEIPASS, "_internal"))
@@ -2251,6 +2249,19 @@ class RemotePcDialog(QDialog if PYSIDE_AVAILABLE else object):
 
         if not os.path.isdir(signaling_dir):
             return False
+
+        if not os.path.isdir(os.path.join(signaling_dir, "node_modules")):
+            npm_bin = shutil.which("npm")
+            if npm_bin:
+                try:
+                    subprocess.run(
+                        [npm_bin, "install", "--omit=dev"],
+                        cwd=signaling_dir,
+                        timeout=120,
+                        creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0,
+                    )
+                except Exception as npm_err:
+                    logger.debug(f"Auto npm install notice: {npm_err}")
 
         try:
             self._signaling_proc = subprocess.Popen(

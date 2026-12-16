@@ -206,6 +206,8 @@ def create_portable_zip(dist_dir: str) -> str:
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
         for root_dir, _dirs, files in os.walk(dist_dir):
             for fname in files:
+                if fname == ".env" or fname.startswith(".env.") and fname != ".env.example":
+                    continue
                 full_path = os.path.join(root_dir, fname)
                 rel_path = os.path.relpath(full_path, dist_parent)
                 zf.write(full_path, rel_path)
