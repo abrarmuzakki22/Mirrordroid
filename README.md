@@ -22,11 +22,14 @@
 
 ## 📦 Download & Pakai Langsung (Tanpa Setup)
 
-Pengguna akhir **tidak perlu menginstal Python, ADB, atau melakukan setup apa pun**:
+Pengguna akhir **tidak perlu melakukan setup manual apa pun**:
 
-1. Download **`MirrorDroid-Windows-Portable.zip`** dari halaman [**Releases**](https://github.com/abrarmuzakki22/Mirrordroid/releases) (atau hasil build `dist/MirrorDroid-Windows-Portable.zip`).
-2. Klik kanan file `.zip` → **Extract All...** ke folder mana saja.
-3. Buka folder `MirrorDroid` lalu klik 2x **`MirrorDroid.exe`** — aplikasi langsung berjalan (ADB & seluruh dependensi sudah terpaket di dalamnya).
+- **Dari GitHub `<> Code → Download ZIP`**:
+  1. Klik **`<> Code`** → **`Download ZIP`**, lalu ekstrak file `.zip`.
+  2. Klik 2x **`Launch_MirrorDroid.bat`** — saat pertama kali dibuka, skrip akan menyiapkan environment & dependensi secara otomatis lalu langsung membuka MirrorDroid (klik berikutnya langsung terbuka instan).
+- **Dari GitHub Releases (Pre-built `.exe`)**:
+  1. Download **`MirrorDroid-Windows-Portable.zip`** dari halaman [**Releases**](https://github.com/abrarmuzakki22/Mirrordroid/releases).
+  2. Ekstrak lalu klik 2x **`MirrorDroid.exe`**.
 
 ---
 
