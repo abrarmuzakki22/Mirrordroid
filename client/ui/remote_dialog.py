@@ -2011,8 +2011,8 @@ class RemotePcDialog(QDialog if PYSIDE_AVAILABLE else object):
             if (s.remote_auto_global or (s.remote_access_mode == "cloudflare_token" and s.remote_tunnel_token)) and not self.chk_global_tunnel.isChecked():
                 self.chk_global_tunnel.setChecked(True)
 
-            self._ensure_signaling_server_running()
-            self.local_ip = get_local_ip()
+            threading.Thread(target=self._ensure_signaling_server_running, daemon=True).start()
+            self._refresh_network_state()
             self._send_presence_heartbeat()
             self._heartbeat_timer.start(15000)  # Heartbeat every 15s
             self._pair_poll_timer.start(1000)   # Check pair requests every 1s for instant auto-connect
@@ -2232,6 +2232,7 @@ class RemotePcDialog(QDialog if PYSIDE_AVAILABLE else object):
             return True
 
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.settimeout(0.15)
         res = sock.connect_ex(("127.0.0.1", 8080))
         sock.close()
 

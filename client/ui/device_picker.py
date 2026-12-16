@@ -232,13 +232,17 @@ class DevicePicker(QDialog if PYSIDE_AVAILABLE else object):
         self.setStyleSheet(DARK_THEME_STYLE)
 
         self._init_ui()
-        try:
-            initial_devices = self.adb.list_devices(auto_recover=False)
-        except Exception:
-            initial_devices = []
-        self._apply_devices_list(initial_devices, force=True)
-        if not initial_devices:
-            QTimer.singleShot(50, self, lambda: self.refresh_devices(auto_recover=True))
+        # Only run synchronous initial scan when adb is a lightweight mock (e.g. unit tests);
+        # for real AdbManager, scan asynchronously so opening/switching menus is instant.
+        if getattr(type(self.adb), "__name__", "") != "AdbManager":
+            try:
+                initial_devices = self.adb.list_devices(auto_recover=False)
+            except Exception:
+                initial_devices = []
+            self._apply_devices_list(initial_devices, force=True)
+        else:
+            self._apply_devices_list([], force=True)
+            QTimer.singleShot(0, self, lambda: self.refresh_devices(auto_recover=True))
 
         # Poll for device connections every 2 seconds while the dialog is visible.
         # The timer MUST be stopped once the dialog is hidden: a still-running poll

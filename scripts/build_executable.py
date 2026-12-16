@@ -178,10 +178,52 @@ def build_package():
         print(f"  [NOTE] Root shortcut/junction sync notice: {e}")
 
     print(f"\n[OK] Build successful! Standalone distribution located at:\n  {dist_dir}\n")
+    create_portable_zip(dist_dir)
+
+
+def create_portable_zip(dist_dir: str) -> str:
+    """Packages the standalone dist/MirrorDroid folder into a zero-setup portable ZIP."""
+    import zipfile
+
+    dist_parent = os.path.dirname(dist_dir)
+    readme_path = os.path.join(dist_dir, "CARA_PAKAI.txt")
+    with open(readme_path, "w", encoding="utf-8") as f:
+        f.write(
+            "MirrorDroid Portable (Windows)\n"
+            "==============================\n\n"
+            "Tidak perlu install Python, ADB, atau setup tambahan!\n\n"
+            "Cara Menggunakan:\n"
+            "1. Ekstrak seluruh isi file .zip ini ke folder mana saja.\n"
+            "2. Buka folder 'MirrorDroid' lalu klik 2x 'MirrorDroid.exe'.\n"
+            "3. Hubungkan HP Android via kabel USB (USB Debugging aktif) atau Wi-Fi LAN yang sama.\n"
+        )
+
+    zip_path = os.path.join(dist_parent, "MirrorDroid-Windows-Portable.zip")
+    if os.path.exists(zip_path):
+        os.remove(zip_path)
+
+    print(f"Creating portable ZIP archive: {zip_path} ...")
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+        for root_dir, _dirs, files in os.walk(dist_dir):
+            for fname in files:
+                full_path = os.path.join(root_dir, fname)
+                rel_path = os.path.relpath(full_path, dist_parent)
+                zf.write(full_path, rel_path)
+
+    size_mb = os.path.getsize(zip_path) / (1024 * 1024)
+    print(f"[OK] Portable ZIP ready: {zip_path} ({size_mb:.1f} MB)\n")
+    return zip_path
 
 
 if __name__ == "__main__":
-    if check_prerequisites():
+    if "--zip-only" in sys.argv:
+        project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        dist_dir = os.path.join(project_root, "dist", "MirrorDroid")
+        if not os.path.exists(dist_dir):
+            print(f"ERROR: {dist_dir} not found. Run without --zip-only first.")
+            sys.exit(1)
+        create_portable_zip(dist_dir)
+    elif check_prerequisites():
         build_package()
     else:
         print("\nPlease install the missing dependencies before building.")

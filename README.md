@@ -20,6 +20,16 @@
 
 ---
 
+## 📦 Download & Pakai Langsung (Tanpa Setup)
+
+Pengguna akhir **tidak perlu menginstal Python, ADB, atau melakukan setup apa pun**:
+
+1. Download **`MirrorDroid-Windows-Portable.zip`** dari halaman [**Releases**](https://github.com/abrarmuzakki22/Mirrordroid/releases) (atau hasil build `dist/MirrorDroid-Windows-Portable.zip`).
+2. Klik kanan file `.zip` → **Extract All...** ke folder mana saja.
+3. Buka folder `MirrorDroid` lalu klik 2x **`MirrorDroid.exe`** — aplikasi langsung berjalan (ADB & seluruh dependensi sudah terpaket di dalamnya).
+
+---
+
 ## 🌟 Apa itu MirrorDroid? (Overview)
 
 **MirrorDroid Ultra** adalah aplikasi desktop modern berperforma tinggi untuk memproyeksikan layar perangkat Android ke PC Windows secara real-time, mentransmisikan audio internal, dan mengendalikan perangkat secara penuh menggunakan keyboard dan mouse.
