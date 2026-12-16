@@ -192,10 +192,16 @@ def create_portable_zip(dist_dir: str) -> str:
             "MirrorDroid Portable (Windows)\n"
             "==============================\n\n"
             "Tidak perlu install Python, ADB, atau setup tambahan!\n\n"
+            "Info Penting:\n"
+            "- Jika Anda menjalankan Launch_MirrorDroid.bat dari GitHub ZIP,\n"
+            "  MirrorDroid.exe dan shortcut Desktop 'MirrorDroid' otomatis dibuat.\n"
+            "- Tidak memerlukan root di HP Android.\n\n"
             "Cara Menggunakan:\n"
-            "1. Ekstrak seluruh isi file .zip ini ke folder mana saja.\n"
+            "1. Ekstrak seluruh isi file .zip ini ke folder mana saja (atau buka dari Desktop).\n"
             "2. Buka folder 'MirrorDroid' lalu klik 2x 'MirrorDroid.exe'.\n"
-            "3. Hubungkan HP Android via kabel USB (USB Debugging aktif) atau Wi-Fi LAN yang sama.\n"
+            "3. Hubungkan HP Android via kabel USB (USB Debugging aktif) atau Wi-Fi LAN yang sama.\n\n"
+            "Jika Anda melewati panduan awal, buka tombol '? Panduan' di pojok kanan atas\n"
+            "aplikasi (atau tekan F1 saat mirroring) untuk melihat panduan lengkap kapan saja.\n"
         )
 
     zip_path = os.path.join(dist_parent, "MirrorDroid-Windows-Portable.zip")

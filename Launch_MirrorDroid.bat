@@ -21,9 +21,15 @@ if exist "%~dp0.venv\Scripts\pythonw.exe" (
 )
 
 echo ============================================================
-echo   MirrorDroid - Penyiapan & Instalasi Otomatis Pertama Kali
-echo   Menyiapkan environment, membangun MirrorDroid.exe, dan
-echo   memasang shortcut di Desktop. Mohon tunggu sebentar...
+echo   MirrorDroid - Penyiapan ^& Instalasi Otomatis Pertama Kali
+echo ============================================================
+echo   Informasi untuk pengguna baru:
+echo   1. Environment lokal ^(.venv^) ^& dependensi akan disiapkan otomatis.
+echo   2. MirrorDroid.exe akan dibangun ^& shortcut dipasang di Desktop.
+echo   3. Tidak perlu root di HP dan tidak perlu setup Python/ADB manual.
+echo   4. Jika Anda melewatkan info ini, panduan lengkap selalu tersedia:
+echo      - File 'CARA_PAKAI.txt' di folder aplikasi ini
+echo      - Tombol '? Panduan' di pojok kanan atas aplikasi ^(atau F1^)
 echo ============================================================
 echo.
 
@@ -79,7 +85,11 @@ echo [3/3] Membangun MirrorDroid.exe dan memasang shortcut di Desktop...
 if exist "%~dp0dist\MirrorDroid\MirrorDroid.exe" (
     call :ENSURE_DESKTOP_SHORTCUT "%~dp0dist\MirrorDroid\MirrorDroid.exe"
     echo.
-    echo [OK] MirrorDroid.exe terpasang di Desktop! Membuka aplikasi...
+    echo ============================================================
+    echo   [OK] MirrorDroid.exe terpasang ^& shortcut ada di Desktop!
+    echo   Anda bisa membuka aplikasi langsung dari Desktop kapan saja.
+    echo   Panduan lengkap ada di 'CARA_PAKAI.txt' atau tombol '? Panduan'.
+    echo ============================================================
     start "" "%~dp0dist\MirrorDroid\MirrorDroid.exe" %*
     exit /b 0
 )

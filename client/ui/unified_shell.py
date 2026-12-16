@@ -297,6 +297,13 @@ class UnifiedWorkspaceWindow(QMainWindow):
         self.btn_hide_to_tray.clicked.connect(self.hide_to_tray)
         tb.addWidget(self.btn_hide_to_tray)
 
+        self.btn_help_guide = QPushButton("? Panduan")
+        self.btn_help_guide.setObjectName("wsTrayBtn")
+        self.btn_help_guide.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_help_guide.setToolTip("Buka panduan instalasi, koneksi HP, dan pintasan keyboard (selalu tersedia kapan saja)")
+        self.btn_help_guide.clicked.connect(self._open_help_dialog)
+        tb.addWidget(self.btn_help_guide)
+
         root.addWidget(top_bar)
 
         self.stack = QStackedWidget(central)
@@ -337,6 +344,11 @@ class UnifiedWorkspaceWindow(QMainWindow):
             self._update_top_bar_visibility()
         finally:
             self.stack.setUpdatesEnabled(True)
+
+    def _open_help_dialog(self):
+        from client.ui.help_dialog import HelpDialog
+        dlg = HelpDialog(self)
+        dlg.exec()
 
     def _on_remote_presence_changed(self, is_online: bool, label: str):
         if is_online:

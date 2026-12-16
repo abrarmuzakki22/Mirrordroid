@@ -76,6 +76,11 @@ QPushButton#close_btn:hover {
 """
 
 SHORTCUTS_DATA = [
+    ("Instalasi & Shortcut", "Desktop / Folder", "MirrorDroid.exe & shortcut Desktop 'MirrorDroid' otomatis dibuat saat peluncuran pertama Launch_MirrorDroid.bat (atau ekstrak ZIP portabel)."),
+    ("Koneksi HP (USB)", "Kabel Data", "Aktifkan USB Debugging di Opsi Developer HP → colok kabel USB → tekan 'Allow USB debugging' di layar HP."),
+    ("Koneksi HP (Wi-Fi)", "Tanpa Kabel", "Colok USB 1x → klik 'Aktifkan dari USB Tercolok', atau aktifkan Wireless Debugging di HP pada Wi-Fi yang sama."),
+    ("Remote PC", "Screen Laptop", "Klik tab '◈ Screen Laptop (Remote PC)' di atas untuk mengakses layar laptop ini dari HP Android."),
+    ("Panduan Lengkap", "CARA_PAKAI.txt / ?", "Panduan ini selalu bisa dibuka kapan saja lewat tombol '? Panduan' di pojok kanan atas atau menekan F1 saat mirroring."),
     ("Tampilan", "F11", "Toggle Layar Penuh (Fullscreen)"),
     ("Overlay Menu", "F12", "Toggle Sembunyikan / Tampilkan Menu Atas"),
     ("Overlay Status", "F9", "Toggle Sembunyikan / Tampilkan Status Bar Bawah"),
