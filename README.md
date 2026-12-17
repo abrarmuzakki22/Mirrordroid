@@ -22,7 +22,7 @@
 
 ## 📦 Download & Pakai Langsung (Tanpa Setup)
 
-Pengguna akhir **tidak perlu melakukan setup manual apa pun**:
+**tidak perlu melakukan setup manual apa pun**:
 
 - **Dari GitHub `<> Code → Download ZIP`**:
   1. Klik **`<> Code`** → **`Download ZIP`**, lalu ekstrak file `.zip`.
