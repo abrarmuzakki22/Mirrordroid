@@ -318,7 +318,7 @@ class VideoWidget(QWidget if PYSIDE_AVAILABLE else object):
         """
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
-        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
 
         dest_rect = self.get_video_rect()
         w_rect = self.rect()
@@ -423,19 +423,23 @@ class VideoWidget(QWidget if PYSIDE_AVAILABLE else object):
             return QRect(0, 0, widget_w, widget_h)
 
         # Standard 1:1 aspect-ratio preservation ('fit' / Rasio Asli)
-        aspect_ratio = self._device_width / self._device_height
+        # Prefer actual decoded image dimensions so aspect ratio stays exact on any phone ratio
+        if self._current_image is not None and not self._current_image.isNull() and self._current_image.height() > 0:
+            aspect_ratio = self._current_image.width() / self._current_image.height()
+        else:
+            aspect_ratio = self._device_width / self._device_height
         widget_ratio = widget_w / widget_h
 
         if widget_ratio > aspect_ratio:
             # Widget is wider than video -> pillarboxed (black bars left/right)
             video_h = widget_h
-            video_w = int(video_h * aspect_ratio)
+            video_w = max(1, round(video_h * aspect_ratio))
             x = (widget_w - video_w) // 2
             y = 0
         else:
             # Widget is taller than video -> letterboxed (black bars top/bottom)
             video_w = widget_w
-            video_h = int(video_w / aspect_ratio)
+            video_h = max(1, round(video_w / aspect_ratio))
             x = 0
             y = (widget_h - video_h) // 2
 

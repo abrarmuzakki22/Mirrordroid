@@ -186,6 +186,34 @@ class TestPackagingSanity(unittest.TestCase):
         script_path = os.path.join(project_root, "scripts", "build_executable.py")
         self.assertTrue(os.path.exists(script_path))
 
+    def test_low_bitrate_and_fps_persist_on_save_and_load(self):
+        mgr = SettingsManager()
+        mgr.reset_to_defaults()
+        dlg = SettingsDialog(manager=mgr)
+        idx_4m = dlg.bitrate_combo.findData(4_000_000)
+        idx_30 = dlg.fps_combo.findData(30)
+        idx_720 = dlg.size_combo.findData(1280)
+        self.assertGreaterEqual(idx_4m, 0)
+        self.assertGreaterEqual(idx_30, 0)
+        self.assertGreaterEqual(idx_720, 0)
+        dlg.bitrate_combo.setCurrentIndex(idx_4m)
+        dlg.fps_combo.setCurrentIndex(idx_30)
+        dlg.size_combo.setCurrentIndex(idx_720)
+        dlg._on_save()
+
+        reloaded = SettingsManager().load()
+        self.assertEqual(reloaded.bit_rate, 4_000_000)
+        self.assertEqual(reloaded.max_fps, 30)
+        self.assertEqual(reloaded.max_size, 1280)
+        mgr.reset_to_defaults()
+
+    def test_updater_version_comparison(self):
+        from client.updater import is_newer_version
+        self.assertTrue(is_newer_version("v1.0.1", "1.0.0"))
+        self.assertTrue(is_newer_version("1.2.0", "1.0.9"))
+        self.assertFalse(is_newer_version("v1.0.0", "1.0.0"))
+        self.assertFalse(is_newer_version("0.9.9", "1.0.0"))
+
 
 if __name__ == "__main__":
     unittest.main()

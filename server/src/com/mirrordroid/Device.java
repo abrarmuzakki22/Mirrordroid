@@ -44,16 +44,16 @@ public class Device {
             int minor = Math.min(width, height);
 
             if (major > maxSize) {
-                minor = minor * maxSize / major;
+                minor = Math.round((float) minor * maxSize / major);
                 major = maxSize;
             }
 
-            major = major & ~7;
-            minor = minor & ~7;
+            major = (major + 4) & ~7;
+            minor = (minor + 4) & ~7;
 
             return isPortrait ? new Point(minor, major) : new Point(major, minor);
         } else {
-            return new Point(width & ~7, height & ~7);
+            return new Point((width + 4) & ~7, (height + 4) & ~7);
         }
     }
 

@@ -978,12 +978,12 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         screen_h = screen_geo.height() if screen_geo else 900
         screen_w = screen_geo.width() if screen_geo else 1600
         if handshake.height > handshake.width:
-            # Portrait: fit height cleanly, width proportional to device aspect ratio + margins
-            initial_h = min(860, screen_h - 90)
-            initial_w = max(720, min(1040, int(initial_h * 0.9)))
+            # Portrait: use full available height without artificial 860px cap
+            initial_h = max(560, screen_h - 60)
+            initial_w = max(460, min(screen_w - 80, int(initial_h * (handshake.width / max(1, handshake.height))) + 120))
         else:
-            initial_w = min(1280, max(720, screen_w - 120))
-            initial_h = min(780, max(520, screen_h - 100))
+            initial_w = min(1440, max(720, screen_w - 80))
+            initial_h = min(900, max(520, screen_h - 80))
 
         if self.settings_manager.current.always_on_top and not self._embedded_in_workspace:
             self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
@@ -3355,14 +3355,14 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
                 dev_w = self.handshake.width
                 dev_h = self.handshake.height
                 if dev_h > dev_w:
-                    avail_h = min(screen.height() - 90, 860)
-                    content_w = int(avail_h * (dev_w / dev_h))
-                    target_w = max(720, content_w + 140)
+                    avail_h = max(560, screen.height() - 60)
+                    content_w = round(avail_h * (dev_w / dev_h))
+                    target_w = max(480, min(screen.width() - 60, content_w + 120))
                     host.resize(target_w, avail_h)
                 else:
-                    avail_w = min(screen.width() - 80, 1280)
-                    content_h = int(avail_w * (dev_h / dev_w))
-                    target_h = max(520, content_h + 100)
+                    avail_w = min(screen.width() - 60, 1440)
+                    content_h = round(avail_w * (dev_h / dev_w))
+                    target_h = max(520, min(screen.height() - 60, content_h + 60))
                     host.resize(avail_w, target_h)
         self.status_bar.showMessage("Mode tampilan diatur ke Rasio Asli (1:1).", 2500)
 
@@ -3377,6 +3377,7 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         dlg.exec()
 
     def _on_settings_saved(self, settings):
+        self.settings_manager.current = settings
         if settings.audio_enabled:
             if not self.audio_thread or not getattr(self.audio_thread, '_running', False):
                 self._start_audio_pipeline()
@@ -3394,7 +3395,22 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         else:
             self._audio_output_mode = "both" if settings.audio_dup else "only_laptop"
         self._sync_audio_mute_button()
-        self.status_bar.showMessage("Preferences updated and saved.", 3000)
+
+        if self.serial and self.adb:
+            try:
+                self.adb.set_stay_awake(self.serial, bool(settings.stay_awake))
+                self._stay_awake_applied = bool(settings.stay_awake)
+            except Exception:
+                pass
+        if bool(settings.turn_screen_off) != getattr(self, "_screen_power_off", False):
+            if hasattr(self, "control_manager") and self.control_manager:
+                try:
+                    self.control_manager.set_screen_power_mode(0 if settings.turn_screen_off else 2)
+                    self._screen_power_off = bool(settings.turn_screen_off)
+                except Exception:
+                    pass
+
+        self.status_bar.showMessage("Pengaturan berhasil disimpan.", 3000)
 
     def _on_switch_to_laptop_clicked(self):
         if hasattr(self, 'screen_laptop_btn'):

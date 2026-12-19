@@ -338,8 +338,14 @@ def main():
         active_serial = target_serial
         serial = target_serial
 
-        cur_audio_enabled = not args.no_audio and (args.audio or settings_mgr.current.audio_enabled)
-        cur_audio_dup = False if args.audio_dup is False else settings_mgr.current.audio_dup
+        fresh_start = settings_mgr.load()
+        cur_bit_rate = args.bit_rate if args.bit_rate != 8_000_000 else fresh_start.bit_rate
+        cur_max_fps = args.max_fps if args.max_fps != 60 else fresh_start.max_fps
+        cur_max_size = args.max_size if args.max_size != 1280 else fresh_start.max_size
+        cur_audio_enabled = not args.no_audio and (args.audio or fresh_start.audio_enabled)
+        cur_audio_dup = False if args.audio_dup is False else fresh_start.audio_dup
+        cur_audio_codec = args.audio_codec if args.audio_codec != 1 else fresh_start.audio_codec
+        cur_audio_bit_rate = fresh_start.audio_bit_rate
 
         settings_mgr.current.last_serial = serial
         if ":" in serial:
@@ -404,14 +410,15 @@ def main():
                     time.sleep(0.8)
                     server_process = adb.launch_server(
                         serial,
-                        max_size=max_size,
-                        bit_rate=bit_rate,
-                        max_fps=max_fps,
+                        max_size=cur_max_size,
+                        bit_rate=cur_bit_rate,
+                        max_fps=cur_max_fps,
                         control=not args.no_control,
                         audio=cur_audio_enabled,
-                        audio_codec=args.audio_codec,
+                        audio_codec=cur_audio_codec,
+                        audio_bit_rate=cur_audio_bit_rate,
                         audio_dup=cur_audio_dup,
-                        audio_source=settings_mgr.current.audio_source,
+                        audio_source=fresh_start.audio_source,
                     )
                     time.sleep(0.6)
 
@@ -557,15 +564,20 @@ def main():
                     fresh_cfg = settings_mgr.load()
                     reconn_audio = not args.no_audio and (args.audio or fresh_cfg.audio_enabled)
                     reconn_dup = False if args.audio_dup is False else fresh_cfg.audio_dup
+                    reconn_br = args.bit_rate if args.bit_rate != 8_000_000 else fresh_cfg.bit_rate
+                    reconn_fps = args.max_fps if args.max_fps != 60 else fresh_cfg.max_fps
+                    reconn_size = args.max_size if args.max_size != 1280 else fresh_cfg.max_size
+                    reconn_codec = args.audio_codec if args.audio_codec != 1 else fresh_cfg.audio_codec
 
                     server_process = adb.launch_server(
                         serial,
-                        max_size=max_size,
-                        bit_rate=bit_rate,
-                        max_fps=max_fps,
+                        max_size=reconn_size,
+                        bit_rate=reconn_br,
+                        max_fps=reconn_fps,
                         control=not args.no_control,
                         audio=reconn_audio,
-                        audio_codec=args.audio_codec,
+                        audio_codec=reconn_codec,
+                        audio_bit_rate=fresh_cfg.audio_bit_rate,
                         audio_dup=reconn_dup,
                         audio_source=fresh_cfg.audio_source,
                     )

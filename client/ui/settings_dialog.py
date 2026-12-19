@@ -348,16 +348,26 @@ class SettingsDialog(QDialog if PYSIDE_AVAILABLE else object):
         self.turn_off_cb.setChecked(s.turn_screen_off)
 
     def _on_save(self):
-        self.settings.bit_rate = self.bitrate_combo.currentData()
-        self.settings.max_fps = self.fps_combo.currentData()
-        self.settings.max_size = self.size_combo.currentData()
+        br = self.bitrate_combo.currentData()
+        if br is not None:
+            self.settings.bit_rate = int(br)
+        fps = self.fps_combo.currentData()
+        if fps is not None:
+            self.settings.max_fps = int(fps)
+        sz = self.size_combo.currentData()
+        if sz is not None:
+            self.settings.max_size = int(sz)
 
         self.settings.audio_enabled = self.audio_enable_cb.isChecked()
         audio_src = self.audio_source_combo.currentData()
         self.settings.audio_source = 0 if audio_src is None else int(audio_src)
         self.settings.audio_dup = self.audio_dup_cb.isChecked()
-        self.settings.audio_codec = self.audio_codec_combo.currentData()
-        self.settings.audio_bit_rate = self.audio_bitrate_combo.currentData()
+        codec = self.audio_codec_combo.currentData()
+        if codec is not None:
+            self.settings.audio_codec = int(codec)
+        abr = self.audio_bitrate_combo.currentData()
+        if abr is not None:
+            self.settings.audio_bit_rate = int(abr)
         self.settings.audio_volume = float(self.volume_slider.value()) / 100.0
         self.settings.audio_muted = self.audio_mute_cb.isChecked()
 

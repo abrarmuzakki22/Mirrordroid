@@ -81,6 +81,7 @@ SHORTCUTS_DATA = [
     ("Koneksi HP (Wi-Fi)", "Tanpa Kabel", "Colok USB 1x → klik 'Aktifkan dari USB Tercolok', atau aktifkan Wireless Debugging di HP pada Wi-Fi yang sama."),
     ("Remote PC", "Screen Laptop", "Klik tab '◈ Screen Laptop (Remote PC)' di atas untuk mengakses layar laptop ini dari HP Android."),
     ("Panduan Lengkap", "CARA_PAKAI.txt / ?", "Panduan ini selalu bisa dibuka kapan saja lewat tombol '? Panduan' di pojok kanan atas atau menekan F1 saat mirroring."),
+    ("Pembaruan (Update)", "Tombol ⟳ Update", "Klik tombol '⟳ Update' di pojok kanan atas untuk memeriksa & menginstal versi MirrorDroid terbaru dari GitHub Releases."),
     ("Tampilan", "F11", "Toggle Layar Penuh (Fullscreen)"),
     ("Overlay Menu", "F12", "Toggle Sembunyikan / Tampilkan Menu Atas"),
     ("Overlay Status", "F9", "Toggle Sembunyikan / Tampilkan Status Bar Bawah"),

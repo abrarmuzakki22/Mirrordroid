@@ -174,12 +174,12 @@ class SettingsManager:
 
         try:
             bit_rate = int(self._qsettings.value("video/bit_rate", 8_000_000))
-            if bit_rate <= 4_000_000:
+            if bit_rate <= 0:
                 bit_rate = 8_000_000
             self._settings.bit_rate = bit_rate
 
             fps = int(self._qsettings.value("video/max_fps", 60))
-            if fps <= 30:
+            if fps <= 0:
                 fps = 60
             self._settings.max_fps = fps
             self._settings.max_size = int(self._qsettings.value("video/max_size", 0))
@@ -209,8 +209,7 @@ class SettingsManager:
             self._settings.custom_keymaps_json = raw_keymaps
 
             self._settings.audio_enabled = self._to_bool(self._qsettings.value("audio/audio_enabled", True))
-            self._settings.audio_source = 0
-            self._qsettings.setValue("audio/audio_source", 0)
+            self._settings.audio_source = int(self._qsettings.value("audio/audio_source", 0))
             self._settings.audio_dup = self._to_bool(self._qsettings.value("audio/audio_dup", False))
             self._settings.audio_codec = int(self._qsettings.value("audio/audio_codec", 1))
             self._settings.audio_bit_rate = int(self._qsettings.value("audio/audio_bit_rate", 128_000))

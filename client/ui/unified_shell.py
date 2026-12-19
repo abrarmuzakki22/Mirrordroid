@@ -304,6 +304,13 @@ class UnifiedWorkspaceWindow(QMainWindow):
         self.btn_help_guide.clicked.connect(self._open_help_dialog)
         tb.addWidget(self.btn_help_guide)
 
+        self.btn_check_update = QPushButton("⟳ Update")
+        self.btn_check_update.setObjectName("wsTrayBtn")
+        self.btn_check_update.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_check_update.setToolTip("Periksa dan unduh pembaruan MirrorDroid terbaru dari GitHub")
+        self.btn_check_update.clicked.connect(self._on_check_update_clicked)
+        tb.addWidget(self.btn_check_update)
+
         root.addWidget(top_bar)
 
         self.stack = QStackedWidget(central)
@@ -349,6 +356,110 @@ class UnifiedWorkspaceWindow(QMainWindow):
         from client.ui.help_dialog import HelpDialog
         dlg = HelpDialog(self)
         dlg.exec()
+
+    def _on_check_update_clicked(self):
+        from PySide6.QtWidgets import QMessageBox
+        from client.updater import check_for_updates, APP_VERSION
+
+        self.btn_check_update.setEnabled(False)
+        self.btn_check_update.setText("⟳ Mengecek...")
+
+        def _worker():
+            try:
+                info = check_for_updates(timeout=8.0)
+                QTimer.singleShot(0, self, lambda res=info: self._on_update_check_done(res, ""))
+            except Exception as exc:
+                err_msg = str(exc)
+                QTimer.singleShot(0, self, lambda err=err_msg: self._on_update_check_done(None, err))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_update_check_done(self, info, error: str):
+        from PySide6.QtWidgets import QMessageBox
+        from PySide6.QtGui import QDesktopServices
+        from PySide6.QtCore import QUrl
+        from client.updater import APP_VERSION, RELEASES_PAGE_URL, download_and_apply_windows_update
+
+        self.btn_check_update.setEnabled(True)
+        self.btn_check_update.setText("⟳ Update")
+
+        if error or info is None:
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Icon.Information)
+            box.setWindowTitle("Cek Pembaruan MirrorDroid")
+            box.setText(
+                f"Versi terpasang saat ini: v{APP_VERSION}\n\n"
+                f"Tidak dapat memeriksa rilis otomatis ({error or 'tidak ada rilis'}).\n"
+                "Anda dapat memeriksa pembaruan langsung di halaman GitHub Releases."
+            )
+            open_btn = box.addButton("Buka GitHub Releases", QMessageBox.ButtonRole.AcceptRole)
+            box.addButton("Tutup", QMessageBox.ButtonRole.RejectRole)
+            box.exec()
+            if box.clickedButton() == open_btn:
+                QDesktopServices.openUrl(QUrl(RELEASES_PAGE_URL))
+            return
+
+        if not info.has_update:
+            QMessageBox.information(
+                self,
+                "MirrorDroid Sudah Terbaru",
+                f"Anda sudah menggunakan versi terbaru (v{info.current_version}).",
+            )
+            return
+
+        msg = (
+            f"Tersedia versi baru: v{info.latest_version} (terpasang: v{info.current_version}).\n\n"
+            f"{info.release_notes or 'Pembaruan perbaikan bug dan peningkatan performa.'}"
+        )
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Information)
+        box.setWindowTitle("Pembaruan Tersedia")
+        box.setText(msg)
+        can_auto = bool(getattr(sys, "frozen", False) and os.name == "nt" and info.zip_download_url)
+        install_btn = box.addButton(
+            "Download & Update Otomatis" if can_auto else "Buka Halaman Download",
+            QMessageBox.ButtonRole.AcceptRole,
+        )
+        box.addButton("Nanti", QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        if box.clickedButton() != install_btn:
+            return
+
+        if not can_auto:
+            QDesktopServices.openUrl(QUrl(info.release_url))
+            return
+
+        self.btn_check_update.setEnabled(False)
+        self.btn_check_update.setText("⟳ Mengunduh...")
+
+        def _dl():
+            try:
+                ok = download_and_apply_windows_update(info.zip_download_url)
+                QTimer.singleShot(0, self, lambda success=ok: self._on_update_downloaded(success, ""))
+            except Exception as exc:
+                err_msg = str(exc)
+                QTimer.singleShot(0, self, lambda err=err_msg: self._on_update_downloaded(False, err))
+
+        threading.Thread(target=_dl, daemon=True).start()
+
+    def _on_update_downloaded(self, success: bool, error: str):
+        from PySide6.QtWidgets import QMessageBox
+
+        self.btn_check_update.setEnabled(True)
+        self.btn_check_update.setText("⟳ Update")
+        if success:
+            QMessageBox.information(
+                self,
+                "Memasang Pembaruan",
+                "Pembaruan selesai diunduh. MirrorDroid akan ditutup dan dibuka ulang secara otomatis.",
+            )
+            self.quit_application()
+        else:
+            QMessageBox.warning(
+                self,
+                "Gagal Update Otomatis",
+                f"Gagal mengunduh pembaruan: {error}\nSilakan unduh manual dari GitHub Releases.",
+            )
 
     def _on_remote_presence_changed(self, is_online: bool, label: str):
         if is_online:
