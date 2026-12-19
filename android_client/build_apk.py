@@ -130,7 +130,35 @@ def build():
     keytool = find_jdk_tool("keytool")
     aapt2 = os.path.join(TOOLS_DIR, "aapt2", "aapt2.exe")
     android_jar = os.path.join(TOOLS_DIR, "android-34.jar")
+    if not os.path.isfile(android_jar):
+        sdk_root = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or ""
+        if sdk_root:
+            for api in ("android-34", "android-35", "android-33"):
+                cand = os.path.join(sdk_root, "platforms", api, "android.jar")
+                if os.path.isfile(cand):
+                    android_jar = cand
+                    break
+        if not os.path.isfile(android_jar):
+            plat_zip = os.path.join(TOOLS_DIR, "platform-34.zip")
+            ensure_file("https://dl.google.com/android/repository/platform-34-ext7_r02.zip", plat_zip, "android-34.jar")
+            with zipfile.ZipFile(plat_zip, "r") as zf:
+                for member in zf.namelist():
+                    if member.endswith("/android.jar"):
+                        with zf.open(member) as src, open(android_jar, "wb") as dst:
+                            shutil.copyfileobj(src, dst)
+                        break
+            if os.path.isfile(plat_zip):
+                os.remove(plat_zip)
+
     r8_jar = os.path.join(TOOLS_DIR, "r8.jar")
+    if not os.path.isfile(r8_jar):
+        sdk_root = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or ""
+        if sdk_root:
+            d8_cands = sorted(glob.glob(os.path.join(sdk_root, "build-tools", "*", "lib", "d8.jar")), reverse=True)
+            if d8_cands:
+                r8_jar = d8_cands[0]
+        if not os.path.isfile(r8_jar):
+            ensure_file("https://dl.google.com/dl/android/maven2/com/android/tools/r8/8.2.47/r8-8.2.47.jar", r8_jar, "r8.jar")
     apksig_jar = os.path.join(TOOLS_DIR, "apksig-8.2.2.jar")
     user_android_debug = os.path.expanduser(os.path.join("~", ".android", "debug.keystore"))
     if os.path.isfile(user_android_debug):
