@@ -29,7 +29,9 @@ R8_JAR_URL = "https://dl.google.com/dl/android/maven2/com/android/tools/r8/8.2.3
 def find_jdk():
     """Finds javac and java executables."""
     # Check known paths
-    known_jdk_dirs = [
+    tools_jdk = glob.glob(os.path.join(TOOLS_DIR, "jdk*", "bin"))
+    known_jdk_dirs = tools_jdk + [
+        r"C:\Program Files\Eclipse Adoptium\jdk-17.0.21.102-hotspot\bin",
         r"C:\Program Files\Eclipse Adoptium\jdk-17.0.20.101-hotspot\bin",
         r"C:\Program Files\Java\jdk-17\bin",
         r"C:\Program Files\Microsoft\jdk-17\bin",

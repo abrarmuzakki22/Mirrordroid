@@ -229,7 +229,7 @@ class OpusAudioDecoder:
         layout_str = 'stereo' if self.channels == 2 else 'mono'
         self._codec.layout = layout_str
         self._codec.open()
-        self._resampler = av.AudioResampler(format='s16', layout=layout_str)
+        self._resampler = av.AudioResampler(format='s16', layout=layout_str, rate=self.sample_rate)
         self._initialized = True
         logger.info(f"OpusAudioDecoder initialized ({self.sample_rate}Hz, {layout_str})")
 
@@ -363,7 +363,7 @@ class AudioPlayer(QObject if PYSIDE_AUDIO_AVAILABLE else object):
 
         bytes_per_sample = 4 if self._conversion_mode in ("float", "int32") else 2
         buffer_bytes = max(
-            int((target_format.sampleRate() * target_format.channelCount() * bytes_per_sample) * 0.120),
+            int((target_format.sampleRate() * target_format.channelCount() * bytes_per_sample) * 0.200),
             16384
         )
         self._sink.setBufferSize(buffer_bytes)
@@ -445,12 +445,12 @@ class AudioPlayer(QObject if PYSIDE_AUDIO_AVAILABLE else object):
 
             self._pending_buffer.extend(converted)
 
-            # Cap pending buffer to ~300ms (aligned to PCM frame boundary) to prevent channel/byte corruption
+            # Cap pending buffer to ~400ms (aligned to PCM frame boundary) to prevent channel/byte corruption
             if self._target_format:
                 bytes_per_sample = 4 if self._conversion_mode in ("float", "int32") else 2
                 frame_bytes = max(1, self._target_format.channelCount() * bytes_per_sample)
                 bytes_per_sec = self._target_format.sampleRate() * frame_bytes
-                max_pending = (int(bytes_per_sec * 0.3) // frame_bytes) * frame_bytes
+                max_pending = (int(bytes_per_sec * 0.4) // frame_bytes) * frame_bytes
                 if len(self._pending_buffer) > max_pending:
                     drop = len(self._pending_buffer) - max_pending
                     drop = (drop // frame_bytes) * frame_bytes

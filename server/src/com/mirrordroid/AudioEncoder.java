@@ -805,7 +805,7 @@ public class AudioEncoder implements Runnable {
         MediaCodec codec = MediaCodec.createEncoderByType("audio/opus");
         MediaFormat format = MediaFormat.createAudioFormat("audio/opus", SAMPLE_RATE, CHANNELS);
         format.setInteger(MediaFormat.KEY_BIT_RATE, bitRate);
-        format.setInteger(MediaFormat.KEY_COMPLEXITY, 5); // Low complexity / fast
+        format.setInteger(MediaFormat.KEY_COMPLEXITY, 10); // Maximum Opus quality
         codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
         codec.start();
 
