@@ -4,9 +4,12 @@
 import json
 import logging
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -97,12 +100,14 @@ def get_install_root_dir() -> str:
 
 def download_and_apply_windows_update(
     zip_url: str,
-    progress_cb: Optional[Callable[[int], None]] = None,
+    progress_cb: Optional[Callable[[int, int, str], None]] = None,
+    cancel_event: Optional[threading.Event] = None,
 ) -> bool:
     """
     Downloads the portable ZIP release, extracts it to a temp folder, and launches
     a detached PowerShell updater that replaces files after MirrorDroid exits,
     then restarts MirrorDroid.exe.
+    progress_cb receives (downloaded_bytes, total_bytes, status_message).
     """
     if os.name != "nt" or not zip_url:
         return False
@@ -111,46 +116,74 @@ def download_and_apply_windows_update(
     zip_path = os.path.join(work_dir, "update.zip")
     stage_dir = os.path.join(work_dir, "stage")
 
-    req = urllib.request.Request(zip_url, headers={"User-Agent": f"MirrorDroid/{APP_VERSION}"})
-    with urllib.request.urlopen(req, timeout=120) as resp:
-        total = int(resp.headers.get("Content-Length") or 0)
-        downloaded = 0
-        with open(zip_path, "wb") as out:
-            while True:
-                chunk = resp.read(65536)
-                if not chunk:
-                    break
-                out.write(chunk)
-                downloaded += len(chunk)
-                if progress_cb and total > 0:
-                    progress_cb(min(100, int(downloaded * 100 / total)))
+    try:
+        if progress_cb:
+            progress_cb(0, 0, "Menghubungkan ke server GitHub...")
 
-    import zipfile
-    with zipfile.ZipFile(zip_path, "r") as zf:
-        zf.extractall(stage_dir)
+        req = urllib.request.Request(zip_url, headers={"User-Agent": f"MirrorDroid/{APP_VERSION}"})
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            total = int(resp.headers.get("Content-Length") or 0)
+            downloaded = 0
+            last_report = 0.0
+            if progress_cb:
+                progress_cb(0, total, "Mengunduh pembaruan...")
+            with open(zip_path, "wb") as out:
+                while True:
+                    if cancel_event and cancel_event.is_set():
+                        raise InterruptedError("Unduhan dibatalkan oleh pengguna.")
+                    chunk = resp.read(65536)
+                    if not chunk:
+                        break
+                    out.write(chunk)
+                    downloaded += len(chunk)
+                    now = time.monotonic()
+                    if progress_cb and (now - last_report >= 0.08 or (total > 0 and downloaded >= total)):
+                        last_report = now
+                        progress_cb(downloaded, total, "Mengunduh pembaruan...")
 
-    src_dir = os.path.join(stage_dir, "MirrorDroid")
-    if not os.path.isdir(src_dir):
-        src_dir = stage_dir
+        if cancel_event and cancel_event.is_set():
+            raise InterruptedError("Unduhan dibatalkan oleh pengguna.")
 
-    install_dir = get_install_root_dir()
-    exe_path = os.path.join(install_dir, "MirrorDroid.exe")
-    pid = os.getpid()
+        if progress_cb:
+            progress_cb(total or downloaded, total or downloaded, "Mengekstrak paket pembaruan...")
 
-    ps_script = os.path.join(work_dir, "apply_update.ps1")
-    with open(ps_script, "w", encoding="utf-8") as f:
-        f.write(
-            f"$ErrorActionPreference = 'SilentlyContinue'\n"
-            f"Wait-Process -Id {pid} -Timeout 15\n"
-            f"Start-Sleep -Milliseconds 600\n"
-            f"Copy-Item -Path '{src_dir}\\*' -Destination '{install_dir}' -Recurse -Force\n"
-            f"if (Test-Path '{exe_path}') {{\n"
-            f"    Start-Process -FilePath '{exe_path}'\n"
-            f"}}\n"
+        import zipfile
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            zf.extractall(stage_dir)
+
+        src_dir = os.path.join(stage_dir, "MirrorDroid")
+        if not os.path.isdir(src_dir):
+            src_dir = stage_dir
+
+        install_dir = get_install_root_dir()
+        if not getattr(sys, "frozen", False):
+            dist_candidate = os.path.join(install_dir, "dist", "MirrorDroid")
+            if os.path.isdir(dist_candidate):
+                install_dir = dist_candidate
+        exe_path = os.path.join(install_dir, "MirrorDroid.exe")
+        pid = os.getpid()
+
+        ps_script = os.path.join(work_dir, "apply_update.ps1")
+        with open(ps_script, "w", encoding="utf-8") as f:
+            f.write(
+                f"$ErrorActionPreference = 'SilentlyContinue'\n"
+                f"Wait-Process -Id {pid} -Timeout 15\n"
+                f"Get-Process adb, cloudflared | Where-Object {{ $_.Path -like '{install_dir}*' }} | Stop-Process -Force\n"
+                f"Start-Sleep -Milliseconds 600\n"
+                f"Copy-Item -Path '{src_dir}\\*' -Destination '{install_dir}' -Recurse -Force\n"
+                f"if (Test-Path '{exe_path}') {{\n"
+                f"    Start-Process -FilePath '{exe_path}' -WorkingDirectory '{install_dir}'\n"
+                f"}}\n"
+            )
+
+        subprocess.Popen(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps_script],
+            creationflags=subprocess.CREATE_NO_WINDOW,
         )
-
-    subprocess.Popen(
-        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps_script],
-        creationflags=subprocess.CREATE_NO_WINDOW,
-    )
-    return True
+        return True
+    except InterruptedError:
+        shutil.rmtree(work_dir, ignore_errors=True)
+        return False
+    except Exception:
+        shutil.rmtree(work_dir, ignore_errors=True)
+        raise

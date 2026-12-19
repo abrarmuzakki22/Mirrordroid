@@ -214,6 +214,25 @@ class TestPackagingSanity(unittest.TestCase):
         self.assertFalse(is_newer_version("v1.0.0", "1.0.0"))
         self.assertFalse(is_newer_version("0.9.9", "1.0.0"))
 
+    def test_updater_progress_dialog_and_cancel(self):
+        from unittest.mock import patch
+        from client.ui.unified_shell import UnifiedWorkspaceWindow
+        from client.adb import AdbManager
+
+        win = UnifiedWorkspaceWindow(adb_manager=AdbManager(), background_mode=True)
+        try:
+            win._show_update_progress_dialog("1.2.0")
+            win._on_update_progress(5 * 1024 * 1024, 10 * 1024 * 1024, "Mengunduh pembaruan...")
+            self.assertEqual(win._update_progress_dlg._bar.value(), 50)
+            self.assertIn("5.0 MB / 10.0 MB (50%)", win._update_progress_dlg._lbl_detail.text())
+            self.assertEqual(win.btn_check_update.text(), "⟳ 50%")
+            with patch("PySide6.QtWidgets.QMessageBox.information"):
+                win._on_update_downloaded(False, "", cancelled=True)
+            self.assertIsNone(win._update_progress_dlg)
+        finally:
+            win.remote_panel.shutdown_service()
+            win.close()
+
 
 if __name__ == "__main__":
     unittest.main()

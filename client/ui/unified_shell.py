@@ -6,19 +6,22 @@ import logging
 import os
 import sys
 import threading
+import time
 from typing import Any, Callable, Optional
 
-from PySide6.QtCore import Qt, QTimer, QIODevice
+from PySide6.QtCore import Qt, QTimer, QIODevice, Signal
 from PySide6.QtGui import QAction, QIcon, QPixmap
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
+    QDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
     QMainWindow,
     QMenu,
+    QProgressBar,
     QPushButton,
     QStackedWidget,
     QSystemTrayIcon,
@@ -167,6 +170,8 @@ class UnifiedWorkspaceWindow(QMainWindow):
       - System Tray service keeping Remote PC accessible even when window is closed
     """
 
+    _update_progress_signal = Signal(object, object, str)
+
     def __init__(
         self,
         adb_manager: Optional[AdbManager] = None,
@@ -201,6 +206,10 @@ class UnifiedWorkspaceWindow(QMainWindow):
         self._device_picker: Optional[DevicePicker] = None
         self._ipc_server: Optional[QLocalServer] = None
         self._tray_icon: Optional[QSystemTrayIcon] = None
+        self._update_progress_dlg: Optional[QDialog] = None
+        self._update_cancel_event: Optional[threading.Event] = None
+        self._update_dl_start: float = 0.0
+        self._update_progress_signal.connect(self._on_update_progress, Qt.ConnectionType.QueuedConnection)
 
         self._build_ui()
         self._setup_single_instance_server()
@@ -433,22 +442,125 @@ class UnifiedWorkspaceWindow(QMainWindow):
 
         self.btn_check_update.setEnabled(False)
         self.btn_check_update.setText("⟳ Mengunduh...")
+        self._show_update_progress_dialog(info.latest_version)
+
+        cancel_ev = threading.Event()
+        self._update_cancel_event = cancel_ev
+        self._update_dl_start = time.monotonic()
+
+        def _on_prog(downloaded: int, total: int, status: str):
+            self._update_progress_signal.emit(downloaded, total, status)
 
         def _dl():
             try:
-                ok = download_and_apply_windows_update(info.zip_download_url)
-                QTimer.singleShot(0, self, lambda success=ok: self._on_update_downloaded(success, ""))
+                ok = download_and_apply_windows_update(
+                    info.zip_download_url,
+                    progress_cb=_on_prog,
+                    cancel_event=cancel_ev,
+                )
+                QTimer.singleShot(0, self, lambda success=ok, cancelled=cancel_ev.is_set(): self._on_update_downloaded(success, "", cancelled))
             except Exception as exc:
                 err_msg = str(exc)
-                QTimer.singleShot(0, self, lambda err=err_msg: self._on_update_downloaded(False, err))
+                QTimer.singleShot(0, self, lambda err=err_msg, cancelled=cancel_ev.is_set(): self._on_update_downloaded(False, err, cancelled))
 
         threading.Thread(target=_dl, daemon=True).start()
 
-    def _on_update_downloaded(self, success: bool, error: str):
+    def _show_update_progress_dialog(self, version_str: str):
+        if self._update_progress_dlg is not None:
+            try:
+                self._update_progress_dlg.close()
+            except Exception:
+                pass
+
+        dlg = QDialog(self)
+        dlg.setWindowTitle(f"Mengunduh Pembaruan v{version_str}")
+        dlg.setModal(True)
+        dlg.setFixedWidth(440)
+        dlg.setStyleSheet(
+            "QDialog { background:#0B1220; color:#F0F6FC; border:1px solid rgba(56,189,248,0.28); }"
+            "QLabel { color:#E2E8F0; font-size:12.5px; }"
+            "QProgressBar { background:#111B2E; border:1px solid rgba(148,163,184,0.25); border-radius:8px; height:18px; text-align:center; color:#FFFFFF; font-weight:700; font-size:11px; }"
+            "QProgressBar::chunk { background:qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #0284C7, stop:1 #00D2FF); border-radius:7px; }"
+            "QPushButton { background:#1E293B; color:#F0F6FC; border:1px solid rgba(148,163,184,0.25); border-radius:8px; padding:7px 16px; font-weight:600; }"
+            "QPushButton:hover { background:#334155; }"
+        )
+        layout = QVBoxLayout(dlg)
+        layout.setContentsMargins(20, 18, 20, 16)
+        layout.setSpacing(10)
+
+        lbl_status = QLabel("Menghubungkan ke server GitHub...")
+        lbl_status.setStyleSheet("font-size:13.5px; font-weight:700; color:#38BDF8;")
+        layout.addWidget(lbl_status)
+
+        bar = QProgressBar(dlg)
+        bar.setRange(0, 0)
+        layout.addWidget(bar)
+
+        lbl_detail = QLabel("Menyiapkan unduhan...")
+        lbl_detail.setStyleSheet("color:#94A3B8; font-size:12px;")
+        layout.addWidget(lbl_detail)
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch(1)
+        btn_cancel = QPushButton("Batal")
+        btn_cancel.clicked.connect(self._cancel_update_download)
+        btn_row.addWidget(btn_cancel)
+        layout.addLayout(btn_row)
+
+        dlg._lbl_status = lbl_status
+        dlg._bar = bar
+        dlg._lbl_detail = lbl_detail
+        dlg._btn_cancel = btn_cancel
+        dlg.rejected.connect(self._cancel_update_download)
+        self._update_progress_dlg = dlg
+        dlg.show()
+
+    def _cancel_update_download(self):
+        if self._update_cancel_event is not None:
+            self._update_cancel_event.set()
+        if self._update_progress_dlg is not None:
+            self._update_progress_dlg._lbl_status.setText("Membatalkan unduhan...")
+            self._update_progress_dlg._btn_cancel.setEnabled(False)
+
+    def _on_update_progress(self, downloaded: int, total: int, status: str):
+        dlg = self._update_progress_dlg
+        if dlg is None:
+            return
+        dlg._lbl_status.setText(status)
+        self.btn_check_update.setText(f"⟳ {int(downloaded * 100 / total)}%" if total > 0 else "⟳ Mengunduh...")
+        if total > 0:
+            if dlg._bar.maximum() == 0:
+                dlg._bar.setRange(0, 100)
+            pct = min(100, int(downloaded * 100 / total))
+            dlg._bar.setValue(pct)
+            dl_mb = downloaded / (1024 * 1024)
+            tot_mb = total / (1024 * 1024)
+            elapsed = max(0.1, time.monotonic() - self._update_dl_start)
+            speed_mb = (downloaded / (1024 * 1024)) / elapsed
+            dlg._lbl_detail.setText(f"{dl_mb:.1f} MB / {tot_mb:.1f} MB ({pct}%) • {speed_mb:.2f} MB/s")
+        else:
+            dlg._bar.setRange(0, 0)
+            if downloaded > 0:
+                dlg._lbl_detail.setText(f"Terunduh: {downloaded / (1024 * 1024):.1f} MB")
+            else:
+                dlg._lbl_detail.setText("Menunggu respons server...")
+
+    def _on_update_downloaded(self, success: bool, error: str, cancelled: bool = False):
         from PySide6.QtWidgets import QMessageBox
+
+        if self._update_progress_dlg is not None:
+            try:
+                self._update_progress_dlg.close()
+                self._update_progress_dlg.deleteLater()
+            except Exception:
+                pass
+            self._update_progress_dlg = None
 
         self.btn_check_update.setEnabled(True)
         self.btn_check_update.setText("⟳ Update")
+        if cancelled:
+            QMessageBox.information(self, "Unduhan Dibatalkan", "Proses pembaruan dibatalkan.")
+            return
         if success:
             QMessageBox.information(
                 self,
