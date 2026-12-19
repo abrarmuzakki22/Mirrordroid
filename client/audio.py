@@ -325,6 +325,8 @@ class AudioPlayer(QObject if PYSIDE_AUDIO_AVAILABLE else object):
                 pass
             self._sink = None
             self._io_device = None
+        self._pending_buffer.clear()
+        self._consecutive_zeros = 0
 
         default_device = self._target_device or QMediaDevices.defaultAudioOutput()
         if default_device is None or default_device.isNull():
@@ -443,13 +445,17 @@ class AudioPlayer(QObject if PYSIDE_AUDIO_AVAILABLE else object):
 
             self._pending_buffer.extend(converted)
 
-            # Cap pending buffer to ~300ms to avoid memory buildup if audio device is stalled
+            # Cap pending buffer to ~300ms (aligned to PCM frame boundary) to prevent channel/byte corruption
             if self._target_format:
                 bytes_per_sample = 4 if self._conversion_mode in ("float", "int32") else 2
-                bytes_per_sec = self._target_format.sampleRate() * self._target_format.channelCount() * bytes_per_sample
-                max_pending = int(bytes_per_sec * 0.3)
+                frame_bytes = max(1, self._target_format.channelCount() * bytes_per_sample)
+                bytes_per_sec = self._target_format.sampleRate() * frame_bytes
+                max_pending = (int(bytes_per_sec * 0.3) // frame_bytes) * frame_bytes
                 if len(self._pending_buffer) > max_pending:
-                    del self._pending_buffer[:len(self._pending_buffer) - max_pending]
+                    drop = len(self._pending_buffer) - max_pending
+                    drop = (drop // frame_bytes) * frame_bytes
+                    if drop > 0:
+                        del self._pending_buffer[:drop]
 
             while self._pending_buffer and not self._closed:
                 to_write = bytes(self._pending_buffer)
@@ -465,8 +471,8 @@ class AudioPlayer(QObject if PYSIDE_AUDIO_AVAILABLE else object):
                     self._consecutive_zeros = 0
                 elif written == 0:
                     self._consecutive_zeros += 1
-                    # Sink internal ring-buffer is momentarily full.
-                    # Only recover if stalled for many consecutive chunks.
+                    # Ring-buffer full is normal while ActiveState with NoError;
+                    # only recover when the sink is genuinely stopped/errored or suspended.
                     if self._sink and self._consecutive_zeros >= 30:
                         state_name = getattr(self._sink.state(), 'name', '')
                         err_val = getattr(self._sink.error(), 'value', 0)
@@ -475,11 +481,15 @@ class AudioPlayer(QObject if PYSIDE_AUDIO_AVAILABLE else object):
                                 self._sink.resume()
                             except Exception:
                                 pass
-                        elif state_name == "StoppedState" or err_val != 0 or self._consecutive_zeros >= 60:
-                            logger.warning(f"AudioSink stalled (consecutive_zeros={self._consecutive_zeros}, state={state_name}, error={self._sink.error()}), recovering sink...")
+                            self._consecutive_zeros = 0
+                        elif state_name == "StoppedState" or err_val != 0:
+                            logger.warning(f"AudioSink stopped/errored (consecutive_zeros={self._consecutive_zeros}, state={state_name}, error={self._sink.error()}), recovering sink...")
                             self._consecutive_zeros = 0
                             self._init_audio_sink()
                             break
+                        else:
+                            # Healthy ActiveState with full buffer; wait for playback to drain.
+                            self._consecutive_zeros = 0
                     break
                 else:
                     err_val = getattr(self._sink.error(), 'value', 0) if self._sink else 0
@@ -508,6 +518,13 @@ class AudioPlayer(QObject if PYSIDE_AUDIO_AVAILABLE else object):
         self._muted = muted
         if self._sink:
             self._sink.setVolume(0.0 if self._muted else self._volume)
+            if not self._muted:
+                self._consecutive_zeros = 0
+                try:
+                    if getattr(self._sink.state(), 'name', '') == "SuspendedState":
+                        self._sink.resume()
+                except Exception:
+                    pass
 
     def is_muted(self) -> bool:
         return self._muted
