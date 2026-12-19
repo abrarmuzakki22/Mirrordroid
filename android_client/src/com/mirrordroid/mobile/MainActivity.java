@@ -8,13 +8,16 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.util.Base64;
@@ -94,6 +97,9 @@ public class MainActivity extends Activity {
     private static final String GOOGLE_CLIENT_SECRET =
         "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";
     private static final int DISCOVERY_UDP_PORT = 27189;
+    private static final int REQ_MEDIA_PROJECTION = 27190;
+    private static final int REQ_NOTIF_PERM = 27191;
+    private static final String KEY_LAST_DESKTOP_IP = "last_desktop_cast_ip";
 
     private SharedPreferences prefs;
     private String mobileDeviceId;
@@ -114,6 +120,11 @@ public class MainActivity extends Activity {
     private TextView txtGoogleSetupStatus;
     private LinearLayout foundListLayout;
     private LinearLayout oslinkContainer;
+    private EditText inputCastIp;
+    private Button btnStartCast;
+    private TextView txtCastStatus;
+    private TextView txtAccStatus;
+    private String pendingCastIp = "";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -398,6 +409,8 @@ public class MainActivity extends Activity {
         inner.addView(profileCard);
 
         // 2. OSLink "My Devices" Section: Computer Connected Card
+        addPhoneToLaptopCastCard(inner);
+
         TextView lblCompSection = new TextView(this);
         lblCompSection.setText("Komputer Terhubung (Computer connected)");
         lblCompSection.setTextSize(13);
@@ -1677,9 +1690,223 @@ public class MainActivity extends Activity {
             globalUrlReceiverRegistered = false;
         }
         if (webView != null) {
-            webView.destroy();
+            try {
+                webView.stopLoading();
+                webView.removeAllViews();
+                webView.destroy();
+            } catch (Exception ignored) {
+            }
+            webView = null;
         }
         super.onDestroy();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refreshCastCardState();
+    }
+
+    private void addPhoneToLaptopCastCard(LinearLayout inner) {
+        TextView lblCastSec = new TextView(this);
+        lblCastSec.setText("📱 Kirim Layar HP ke Laptop (Tanpa Developer Mode)");
+        lblCastSec.setTextSize(13.5f);
+        lblCastSec.setTypeface(null, Typeface.BOLD);
+        lblCastSec.setTextColor(Color.parseColor("#38BDF8"));
+        lblCastSec.setPadding(dp(4), dp(2), 0, dp(6));
+        inner.addView(lblCastSec);
+
+        LinearLayout castCard = new LinearLayout(this);
+        castCard.setOrientation(LinearLayout.VERTICAL);
+        castCard.setBackground(cardBg("#0E1A2E", "#0EA5E9", 18));
+        castCard.setPadding(dp(14), dp(14), dp(14), dp(14));
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        cLp.setMargins(0, 0, 0, dp(16));
+        castCard.setLayoutParams(cLp);
+
+        TextView desc = new TextView(this);
+        desc.setText("Mirror & kendalikan HP ini dari MirrorDroid Desktop tanpa kabel USB dan tanpa mengaktifkan Opsi Developer.");
+        desc.setTextSize(11.5f);
+        desc.setTextColor(Color.parseColor("#CBD5E1"));
+        desc.setPadding(0, 0, 0, dp(8));
+        castCard.addView(desc);
+
+        txtAccStatus = new TextView(this);
+        txtAccStatus.setTextSize(11.5f);
+        txtAccStatus.setPadding(0, 0, 0, dp(8));
+        castCard.addView(txtAccStatus);
+
+        Button btnAcc = new Button(this);
+        btnAcc.setText("⚙ Aktifkan Kontrol Sentuh (Aksesibilitas)");
+        btnAcc.setAllCaps(false);
+        btnAcc.setTextSize(12f);
+        btnAcc.setTextColor(Color.parseColor("#E2E8F0"));
+        btnAcc.setBackground(cardBg("#1E293B", "#475569", 12));
+        btnAcc.setPadding(dp(12), dp(8), dp(12), dp(8));
+        LinearLayout.LayoutParams accLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        accLp.setMargins(0, 0, 0, dp(10));
+        btnAcc.setLayoutParams(accLp);
+        btnAcc.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                Toast.makeText(this, "Pilih 'MirrorDroid Kontrol Layar' lalu aktifkan.", Toast.LENGTH_LONG).show();
+            } catch (Exception e) {
+                Toast.makeText(this, "Buka Setelan > Aksesibilitas > MirrorDroid Kontrol Layar", Toast.LENGTH_LONG).show();
+            }
+        });
+        castCard.addView(btnAcc);
+
+        inputCastIp = new EditText(this);
+        inputCastIp.setHint("IP Wi-Fi Laptop (kosongkan untuk deteksi otomatis)");
+        inputCastIp.setText(prefs.getString(KEY_LAST_DESKTOP_IP, ""));
+        inputCastIp.setSingleLine(true);
+        inputCastIp.setTextColor(Color.WHITE);
+        inputCastIp.setHintTextColor(Color.parseColor("#64748B"));
+        inputCastIp.setTextSize(13f);
+        inputCastIp.setBackground(cardBg("#090F1C", "#334155", 10));
+        inputCastIp.setPadding(dp(12), dp(10), dp(12), dp(10));
+        LinearLayout.LayoutParams ipLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        ipLp.setMargins(0, 0, 0, dp(10));
+        inputCastIp.setLayoutParams(ipLp);
+        castCard.addView(inputCastIp);
+
+        btnStartCast = new Button(this);
+        btnStartCast.setAllCaps(false);
+        btnStartCast.setTextSize(14f);
+        btnStartCast.setTypeface(null, Typeface.BOLD);
+        btnStartCast.setTextColor(Color.WHITE);
+        btnStartCast.setPadding(dp(14), dp(12), dp(14), dp(12));
+        btnStartCast.setOnClickListener(v -> {
+            if (ScreenShareService.isRunning()) {
+                Intent stopIt = new Intent(this, ScreenShareService.class);
+                stopIt.setAction(ScreenShareService.ACTION_STOP);
+                startService(stopIt);
+                if (txtCastStatus != null) txtCastStatus.setText("Status: Mirroring dihentikan.");
+                btnStartCast.postDelayed(this::refreshCastCardState, 300);
+            } else {
+                startPhoneCastFlow();
+            }
+        });
+        castCard.addView(btnStartCast);
+
+        txtCastStatus = new TextView(this);
+        txtCastStatus.setText("Di Laptop: klik '📱 Terima dari Aplikasi HP' di menu Connect a Device.");
+        txtCastStatus.setTextSize(11f);
+        txtCastStatus.setTextColor(Color.parseColor("#94A3B8"));
+        txtCastStatus.setPadding(0, dp(8), 0, 0);
+        castCard.addView(txtCastStatus);
+
+        inner.addView(castCard);
+        refreshCastCardState();
+    }
+
+    private void refreshCastCardState() {
+        if (txtAccStatus != null) {
+            boolean accOn = MirrorAccessibilityService.isServiceEnabled();
+            txtAccStatus.setText(accOn
+                ? "● Kontrol Sentuh (Aksesibilitas): AKTIF"
+                : "○ Kontrol Sentuh (Aksesibilitas): Belum Aktif (opsional untuk sentuh dari laptop)");
+            txtAccStatus.setTextColor(Color.parseColor(accOn ? "#34D399" : "#FBBF24"));
+        }
+        if (btnStartCast != null) {
+            boolean casting = ScreenShareService.isRunning();
+            btnStartCast.setText(casting ? "⏹ Hentikan Mirror ke Laptop" : "▶ Mulai Mirror Layar HP ke Laptop");
+            btnStartCast.setBackground(cardBg(casting ? "#DC2626" : "#0284C7", casting ? "#F87171" : "#38BDF8", 12));
+        }
+    }
+
+    private void startPhoneCastFlow() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            if (checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, REQ_NOTIF_PERM);
+            }
+        }
+        String typed = inputCastIp != null ? inputCastIp.getText().toString().trim() : "";
+        if (!typed.isEmpty()) {
+            launchScreenCapturePrompt(typed);
+            return;
+        }
+        if (txtCastStatus != null) txtCastStatus.setText("Mencari Laptop MirrorDroid di Wi-Fi...");
+        if (btnStartCast != null) btnStartCast.setEnabled(false);
+        new Thread(() -> {
+            String foundIp = "";
+            try {
+                Map<String, String> found = discoverServersSync(1500);
+                for (String cand : found.values()) {
+                    try {
+                        String host = new URL(extractBaseUrl(cand)).getHost();
+                        if (host != null && !host.isEmpty() && Character.isDigit(host.charAt(0))) {
+                            foundIp = host;
+                            break;
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+            if (foundIp.isEmpty()) {
+                foundIp = prefs.getString(KEY_LAST_DESKTOP_IP, "");
+            }
+            final String resolved = foundIp;
+            runOnUiThread(() -> {
+                if (btnStartCast != null) btnStartCast.setEnabled(true);
+                if (resolved.isEmpty()) {
+                    if (txtCastStatus != null) {
+                        txtCastStatus.setText("Laptop tidak ditemukan otomatis. Masukkan IP Wi-Fi Laptop.");
+                    }
+                    Toast.makeText(this, "Masukkan IP Wi-Fi Laptop (contoh: 192.168.1.5)", Toast.LENGTH_LONG).show();
+                } else {
+                    if (inputCastIp != null) inputCastIp.setText(resolved);
+                    launchScreenCapturePrompt(resolved);
+                }
+            });
+        }).start();
+    }
+
+    private void launchScreenCapturePrompt(String desktopIp) {
+        pendingCastIp = desktopIp.trim();
+        prefs.edit().putString(KEY_LAST_DESKTOP_IP, pendingCastIp).apply();
+        MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
+        if (mpm == null) {
+            Toast.makeText(this, "MediaProjection tidak didukung di perangkat ini.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        startActivityForResult(mpm.createScreenCaptureIntent(), REQ_MEDIA_PROJECTION);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_MEDIA_PROJECTION) {
+            if (resultCode == RESULT_OK && data != null && !pendingCastIp.isEmpty()) {
+                Intent svc = new Intent(this, ScreenShareService.class);
+                svc.setAction(ScreenShareService.ACTION_START);
+                svc.putExtra(ScreenShareService.EXTRA_RESULT_CODE, resultCode);
+                svc.putExtra(ScreenShareService.EXTRA_RESULT_DATA, data);
+                svc.putExtra(ScreenShareService.EXTRA_DESKTOP_IP, pendingCastIp);
+                svc.putExtra(ScreenShareService.EXTRA_VIDEO_PORT, 27190);
+                svc.putExtra(ScreenShareService.EXTRA_CONTROL_PORT, 27191);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    startForegroundService(svc);
+                } else {
+                    startService(svc);
+                }
+                if (txtCastStatus != null) {
+                    txtCastStatus.setText("● Terhubung ke Laptop " + pendingCastIp + " (60 FPS)");
+                }
+                if (btnStartCast != null) {
+                    btnStartCast.postDelayed(this::refreshCastCardState, 350);
+                }
+            } else {
+                if (txtCastStatus != null) txtCastStatus.setText("Izin rekam layar dibatalkan.");
+            }
+        }
     }
 
     private String httpGetText(String targetUrl, int timeoutMs) throws Exception {

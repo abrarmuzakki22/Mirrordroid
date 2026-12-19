@@ -21,10 +21,19 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
       - name: Install dependencies and PyInstaller
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt pyinstaller
+
+      - name: Build MirrorDroid Mobile APK
+        run: python android_client/build_apk.py
 
       - name: Build MirrorDroid.exe and Portable ZIP
         run: python scripts/build_executable.py
@@ -33,10 +42,14 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: MirrorDroid-Windows-Portable
-          path: dist/MirrorDroid-Windows-Portable.zip
+          path: |
+            dist/MirrorDroid-Windows-Portable.zip
+            MirrorDroidMobile.apk
 
       - name: Attach to GitHub Release (on tag push)
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/MirrorDroid-Windows-Portable.zip
+          files: |
+            dist/MirrorDroid-Windows-Portable.zip
+            MirrorDroidMobile.apk

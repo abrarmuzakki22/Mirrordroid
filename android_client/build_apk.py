@@ -28,7 +28,9 @@ APKSIG_URL = "https://dl.google.com/dl/android/maven2/com/android/tools/build/ap
 
 def find_jdk_tool(name: str) -> str:
     ext = ".exe" if os.name == "nt" else ""
-    for d in [
+    tools_jdk = glob.glob(os.path.join(TOOLS_DIR, "jdk*", "bin"))
+    for d in tools_jdk + [
+        r"C:\Program Files\Eclipse Adoptium\jdk-17.0.21.102-hotspot\bin",
         r"C:\Program Files\Eclipse Adoptium\jdk-17.0.20.101-hotspot\bin",
         r"C:\Program Files\Java\jdk-17\bin",
         r"C:\Program Files\Microsoft\jdk-17\bin",
@@ -217,7 +219,11 @@ def build():
         check=True,
     )
 
+    public_apk = os.path.join(PROJECT_ROOT, "signaling", "public", "MirrorDroid-Mobile.apk")
+    os.makedirs(os.path.dirname(public_apk), exist_ok=True)
+    shutil.copy2(OUTPUT_APK, public_apk)
     print(f"\n[OK] MirrorDroidMobile.apk built cleanly: {OUTPUT_APK} ({os.path.getsize(OUTPUT_APK)} bytes)")
+    print(f"[OK] Synced downloadable APK to: {public_apk}")
 
 
 if __name__ == "__main__":

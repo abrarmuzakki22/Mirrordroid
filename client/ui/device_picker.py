@@ -205,6 +205,7 @@ class DevicePicker(QDialog if PYSIDE_AVAILABLE else object):
     demo_requested = Signal()
     remote_pc_requested = Signal()
     connect_accepted = Signal()
+    apk_mirror_connected = Signal(object, object, str)
 
     def __init__(self, adb_manager: AdbManager, parent=None, current_serial: Optional[str] = None, embedded: bool = False):
         if not PYSIDE_AVAILABLE:
@@ -251,6 +252,10 @@ class DevicePicker(QDialog if PYSIDE_AVAILABLE else object):
         self._auto_timer = QTimer(self)
         self._auto_timer.setInterval(2000)
         self._auto_timer.timeout.connect(self._on_auto_refresh)
+
+        self._apk_receiver = None
+        self._pending_apk_pair = None
+        self._init_apk_receiver()
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -310,7 +315,44 @@ class DevicePicker(QDialog if PYSIDE_AVAILABLE else object):
 
     def hideEvent(self, event):
         self._auto_timer.stop()
+        if self._apk_receiver:
+            try:
+                self._apk_receiver.stop()
+            except Exception:
+                pass
         super().hideEvent(event)
+
+    def _init_apk_receiver(self):
+        try:
+            from client.apk_receiver import ApkMirrorReceiver
+            self._apk_receiver = ApkMirrorReceiver(parent=self)
+            self._apk_receiver.connection_ready.connect(self._on_apk_device_connected)
+            self._apk_receiver.start()
+        except Exception:
+            self._apk_receiver = None
+
+    def _on_apk_device_connected(self, video_sock, control_sock, peer_ip: str):
+        if self._apk_receiver:
+            self._apk_receiver.stop()
+        self._pending_apk_pair = (video_sock, control_sock, peer_ip)
+        self.apk_mirror_connected.emit(video_sock, control_sock, peer_ip)
+
+    def _on_apk_guide_clicked(self):
+        from client.tunnel import get_primary_lan_ip
+        lan_ip = get_primary_lan_ip()
+        if self._apk_receiver and not getattr(self._apk_receiver, "_running", False):
+            self._apk_receiver.start()
+        QMessageBox.information(
+            self,
+            "Mirror via Aplikasi HP (Tanpa Developer Mode)",
+            f"Laptop ini siap menerima layar dari aplikasi MirrorDroid Mobile!\n\n"
+            f"IP Wi-Fi Laptop ini: {lan_ip}\n\n"
+            f"Cara menghubungkan dari HP (tanpa kabel USB & tanpa Developer Mode):\n"
+            f"1. Install & buka aplikasi MirrorDroid Mobile di HP (bisa diunduh dari GitHub Releases).\n"
+            f"2. Di HP, masukkan IP Laptop: {lan_ip} (atau biarkan deteksi otomatis).\n"
+            f"3. Klik '▶ Mulai Mirror Layar HP ke Laptop' lalu izinkan rekam layar.\n"
+            f"   (Opsional: aktifkan 'MirrorDroid Kontrol Layar' di Aksesibilitas HP agar bisa sentuh dari laptop)."
+        )
 
     def _on_auto_refresh(self):
         # Only refresh if the user is not actively typing or interacting.
@@ -501,7 +543,14 @@ class DevicePicker(QDialog if PYSIDE_AVAILABLE else object):
         self.connect_btn.setEnabled(False)
         self.connect_btn.clicked.connect(self._on_connect_clicked)
 
+        self.apk_mode_btn = QPushButton("📱 Tanpa Dev Mode (APK)")
+        self.apk_mode_btn.setObjectName("secondary")
+        self.apk_mode_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.apk_mode_btn.setToolTip("Terima layar HP langsung dari MirrorDroid Mobile APK tanpa Developer Mode / USB")
+        self.apk_mode_btn.clicked.connect(self._on_apk_guide_clicked)
+
         actions.addWidget(self.remote_pc_btn)
+        actions.addWidget(self.apk_mode_btn)
         actions.addWidget(self.demo_btn)
         actions.addStretch(1)
         actions.addWidget(self.dual_all_btn)

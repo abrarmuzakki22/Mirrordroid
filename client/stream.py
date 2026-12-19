@@ -129,6 +129,22 @@ class VideoStreamReader:
             f"after {retries} attempts: {last_error}"
         )
 
+    @classmethod
+    def from_connected_socket(cls, sock: socket.socket, host: str = "apk", port: int = 27190) -> "VideoStreamReader":
+        """Wraps an already-accepted TCP socket from MirrorDroid Mobile APK."""
+        reader = cls(host=host, port=port)
+        try:
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, cls.RECV_BUFFER_BYTES)
+        except Exception:
+            pass
+        sock.settimeout(cls.RECV_TIMEOUT)
+        reader._socket = sock
+        reader._closed = False
+        reader._last_data_time = time.monotonic()
+        reader.last_error = None
+        return reader
+
     def _parse_handshake(self, data: bytes) -> VideoHandshake:
         """Parses the 69-byte video handshake payload."""
         # Device name: 64 bytes UTF-8, null-padded

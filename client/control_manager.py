@@ -121,6 +121,18 @@ class ControlManager(QObject if PYSIDE_AVAILABLE else object):
             logger.warning(f"ControlManager failed to connect: {e}")
             self._connected = False
 
+    @classmethod
+    def from_connected_socket(cls, sock: socket.socket, host: str = "apk", port: int = 27191, parent=None) -> "ControlManager":
+        """Wraps an already-accepted control socket from MirrorDroid Mobile APK."""
+        mgr = cls(host=host, port=port, parent=parent)
+        try:
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        except Exception:
+            pass
+        mgr.sender = ControlSender(sock)
+        mgr._connected = True
+        return mgr
+
     @property
     def is_connected(self) -> bool:
         return self._connected and self.sender is not None

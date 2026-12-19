@@ -172,6 +172,7 @@ class UnifiedWorkspaceWindow(QMainWindow):
         adb_manager: Optional[AdbManager] = None,
         connect_phone_fn: Optional[Callable[..., Any]] = None,
         connect_demo_fn: Optional[Callable[[Callable[[], None]], Any]] = None,
+        connect_apk_fn: Optional[Callable[..., Any]] = None,
         initial_tab: int = 0,
         background_mode: bool = False,
         auto_connect_single_phone: bool = False,
@@ -191,6 +192,7 @@ class UnifiedWorkspaceWindow(QMainWindow):
         self.adb = adb_manager or AdbManager()
         self._connect_phone_fn = connect_phone_fn
         self._connect_demo_fn = connect_demo_fn
+        self._connect_apk_fn = connect_apk_fn
         self._background_mode = background_mode
         self._force_quit = False
         self._tray_hint_shown = False
@@ -507,6 +509,7 @@ class UnifiedWorkspaceWindow(QMainWindow):
         picker.connect_accepted.connect(lambda p=picker: self._on_picker_connect(p))
         picker.demo_requested.connect(self._on_picker_demo)
         picker.remote_pc_requested.connect(lambda: self.switch_mode(1))
+        picker.apk_mirror_connected.connect(self._on_picker_apk_mirror)
         self._device_picker = picker
         self.phone_layout.addWidget(picker, 1)
         self._update_top_bar_visibility()
@@ -542,6 +545,23 @@ class UnifiedWorkspaceWindow(QMainWindow):
         else:
             return
         self._launch_phone_session(serial, extra_serials=extras)
+
+    def _on_picker_apk_mirror(self, video_sock, control_sock, peer_ip: str):
+        if not self._connect_apk_fn:
+            return
+        self._clear_phone_page()
+        try:
+            win = self._connect_apk_fn(video_sock, control_sock, peer_ip, lambda: self.switch_mode(1))
+            if win is not None:
+                self._phone_widget = win
+                self.phone_layout.addWidget(win, 1)
+                win.show()
+                self.switch_mode(0)
+            else:
+                self._show_device_picker_inline()
+        except Exception as e:
+            logger.error(f"Failed starting APK mirror from {peer_ip}: {e}")
+            self._show_device_picker_inline()
 
     def _on_picker_demo(self):
         if not self._connect_demo_fn:

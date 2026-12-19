@@ -26,6 +26,7 @@ MirrorDroidMobile.apk
 *.key
 /tools/kotlinc.zip
 /tools/kotlinc/
+/tools/jdk*/
 /tools/aapt2-win.jar
 /tools/android-34.jar
 /tools/r8.jar

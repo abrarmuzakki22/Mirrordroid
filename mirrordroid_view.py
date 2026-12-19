@@ -333,6 +333,23 @@ def main():
             embedded_in_workspace=True,
         )
 
+    def create_apk_mirror_window(video_sock, control_sock, peer_ip: str, on_switch_to_remote_pc=None):
+        from client.control_manager import ControlManager
+        reader = VideoStreamReader.from_connected_socket(video_sock, host=peer_ip, port=27190)
+        handshake = reader.read_handshake(timeout_sec=8.0)
+        controller = ControlManager.from_connected_socket(control_sock, host=peer_ip, port=27191)
+        return MainWindow(
+            handshake=handshake,
+            reader=reader,
+            controller=controller,
+            audio_reader=None,
+            audio_handshake=None,
+            adb_manager=adb,
+            serial=None,
+            on_switch_to_remote_pc=on_switch_to_remote_pc,
+            embedded_in_workspace=True,
+        )
+
     def create_phone_window(target_serial: str, extra_serials=None, on_switch_to_remote_pc=None):
         nonlocal active_serial, server_process
         active_serial = target_serial
@@ -662,6 +679,7 @@ def main():
             adb_manager=adb,
             connect_phone_fn=create_phone_window,
             connect_demo_fn=create_demo_window,
+            connect_apk_fn=create_apk_mirror_window,
             initial_tab=initial_tab,
             background_mode=args.background,
             auto_connect_single_phone=not (args.background or args.remote_pc or args.demo or args.serial),
