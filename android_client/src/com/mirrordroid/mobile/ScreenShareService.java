@@ -425,18 +425,22 @@ public class ScreenShareService extends Service {
                         int action = in.readUnsignedByte();
                         int keyCode = in.readInt();
                         in.readInt(); // repeat
-                        in.readInt(); // metastate
+                        int metastate = in.readInt();
                         if (action == 0 && acc != null) {
-                            acc.handleKeyCode(keyCode);
+                            acc.handleKeyCode(keyCode, metastate);
                         }
                     } else if (type == 1) { // TYPE_INJECT_TEXT
                         int len = in.readInt();
                         if (len > 0 && len < 65536) {
-                            in.skipBytes(len);
+                            byte[] buf = new byte[len];
+                            in.readFully(buf);
+                            if (acc != null) {
+                                acc.handleText(new String(buf, StandardCharsets.UTF_8));
+                            }
                         }
                     } else if (type == 2) { // TYPE_INJECT_TOUCH
                         int action = in.readUnsignedByte();
-                        in.readLong(); // pointerId
+                        long pointerId = in.readLong();
                         int x = in.readInt();
                         int y = in.readInt();
                         int w = in.readUnsignedShort();
@@ -444,7 +448,7 @@ public class ScreenShareService extends Service {
                         in.readUnsignedShort(); // pressure
                         in.readInt(); // buttons
                         if (acc != null) {
-                            acc.handleTouch(action, x, y, w, h);
+                            acc.handleTouch(action, pointerId, x, y, w, h);
                         }
                     } else if (type == 3) { // TYPE_INJECT_SCROLL
                         int x = in.readInt();
@@ -460,21 +464,26 @@ public class ScreenShareService extends Service {
                     } else if (type == 4) { // TYPE_BACK_OR_SCREEN_ON
                         int action = in.readUnsignedByte();
                         if (action == 0 && acc != null) {
-                            acc.handleKeyCode(4);
+                            acc.handleKeyCode(4, 0);
                         }
                     } else if (type == 5) { // TYPE_EXPAND_NOTIFICATION_PANEL
                         if (acc != null) acc.expandNotifications();
                     } else if (type == 6) { // TYPE_COLLAPSE_NOTIFICATION_PANEL
                         if (acc != null) acc.collapsePanels();
-                    } else if (type == 7) { // TYPE_SET_CLIPBOARD
-                        in.readLong(); // seq
-                        in.readByte(); // paste
+                    } else if (type == 7) { // TYPE_SET_CLIPBOARD (format: >BBI = type + paste + len)
+                        boolean paste = in.readUnsignedByte() != 0;
                         int len = in.readInt();
                         if (len > 0 && len < 1048576) {
-                            in.skipBytes(len);
+                            byte[] buf = new byte[len];
+                            in.readFully(buf);
+                            if (acc != null) {
+                                acc.handleClipboard(new String(buf, StandardCharsets.UTF_8), paste);
+                            }
                         }
                     } else if (type == 8) { // TYPE_SET_SCREEN_POWER_MODE
                         in.readByte();
+                    } else if (type == 9) { // TYPE_ROTATE_DEVICE
+                        if (acc != null) acc.rotateDevice();
                     }
                 }
             } catch (Exception e) {

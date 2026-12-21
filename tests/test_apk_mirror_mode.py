@@ -155,3 +155,53 @@ def test_device_picker_show_event_restarts_apk_receiver():
 
     picker._apk_receiver.start.assert_called_once()
 
+
+def test_apk_control_protocol_text_clipboard_and_rotate():
+    from client.control import (
+        TYPE_INJECT_TEXT,
+        TYPE_SET_CLIPBOARD,
+        TYPE_ROTATE_DEVICE,
+        TYPE_INJECT_KEYCODE,
+        AMETA_CTRL_ON,
+        KEYCODE_A,
+    )
+
+    c_srv, c_cli = socket.socketpair()
+    mgr = ControlManager.from_connected_socket(c_srv)
+    try:
+        # 1. Text injection framing
+        mgr.handle_key_press(0x48, "H", 0)
+        hdr = c_cli.recv(5)
+        assert hdr[0] == TYPE_INJECT_TEXT
+        text_len = struct.unpack(">I", hdr[1:5])[0]
+        assert c_cli.recv(text_len) == b"H"
+
+        # 2. Clipboard sync framing (>BBI = type + paste + len, NO extra 8-byte seq)
+        mgr.sender.set_clipboard("halo", paste=True)
+        clip_hdr = c_cli.recv(6)
+        assert clip_hdr[0] == TYPE_SET_CLIPBOARD
+        assert clip_hdr[1] == 1
+        clip_len = struct.unpack(">I", clip_hdr[2:6])[0]
+        assert clip_len == 4
+        assert c_cli.recv(clip_len) == b"halo"
+
+        # 3. Ctrl+A shortcut sends KEYCODE_A with AMETA_CTRL_ON
+        mgr.handle_key_press(0x41, "", 0x04000000)
+        down_pkt = c_cli.recv(14)
+        up_pkt = c_cli.recv(14)
+        assert down_pkt[0] == TYPE_INJECT_KEYCODE
+        _, act, kc, _, meta = struct.unpack(">BBiII", down_pkt)
+        assert act == ACTION_DOWN
+        assert kc == KEYCODE_A
+        assert meta == AMETA_CTRL_ON
+        assert up_pkt[0] == TYPE_INJECT_KEYCODE
+
+        # 4. Rotate device framing (1 byte)
+        mgr.rotate_device()
+        rot_pkt = c_cli.recv(1)
+        assert rot_pkt == bytes([TYPE_ROTATE_DEVICE])
+    finally:
+        mgr.close()
+        c_cli.close()
+
+

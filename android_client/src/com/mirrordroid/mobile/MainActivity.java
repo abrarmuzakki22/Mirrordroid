@@ -1739,7 +1739,7 @@ public class MainActivity extends Activity {
         castCard.addView(txtAccStatus);
 
         Button btnAcc = new Button(this);
-        btnAcc.setText("⚙ Aktifkan Kontrol Sentuh (Aksesibilitas)");
+        btnAcc.setText("⚙ Aktifkan Sentuh, Keyboard & Clipboard (Aksesibilitas)");
         btnAcc.setAllCaps(false);
         btnAcc.setTextSize(12f);
         btnAcc.setTextColor(Color.parseColor("#E2E8F0"));
@@ -1810,8 +1810,8 @@ public class MainActivity extends Activity {
         if (txtAccStatus != null) {
             boolean accOn = MirrorAccessibilityService.isServiceEnabled();
             txtAccStatus.setText(accOn
-                ? "● Kontrol Sentuh (Aksesibilitas): AKTIF"
-                : "○ Kontrol Sentuh (Aksesibilitas): Belum Aktif (opsional untuk sentuh dari laptop)");
+                ? "● Kontrol Sentuh, Keyboard & Clipboard: AKTIF"
+                : "○ Kontrol Sentuh, Keyboard & Clipboard: Belum Aktif (aktifkan di Aksesibilitas)");
             txtAccStatus.setTextColor(Color.parseColor(accOn ? "#34D399" : "#FBBF24"));
         }
         if (btnStartCast != null) {

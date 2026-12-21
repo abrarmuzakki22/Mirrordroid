@@ -131,6 +131,15 @@ class ControlManager(QObject if PYSIDE_AVAILABLE else object):
             pass
         mgr.sender = ControlSender(sock)
         mgr._connected = True
+        mgr._clipboard_bound = False
+        if PYSIDE_AVAILABLE:
+            try:
+                clipboard = QApplication.clipboard()
+                if clipboard:
+                    clipboard.dataChanged.connect(mgr._on_desktop_clipboard_changed)
+                    mgr._clipboard_bound = True
+            except Exception:
+                pass
         return mgr
 
     @property
@@ -416,6 +425,14 @@ class ControlManager(QObject if PYSIDE_AVAILABLE else object):
         if not self._connected:
             return
         self._connected = False
+        if PYSIDE_AVAILABLE and getattr(self, "_clipboard_bound", False):
+            try:
+                clipboard = QApplication.clipboard()
+                if clipboard:
+                    clipboard.dataChanged.disconnect(self._on_desktop_clipboard_changed)
+            except Exception:
+                pass
+            self._clipboard_bound = False
         if self.reader:
             try:
                 self.reader.close()
