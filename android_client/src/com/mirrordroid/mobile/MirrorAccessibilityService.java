@@ -69,6 +69,25 @@ public class MirrorAccessibilityService extends AccessibilityService {
     private final Object inputLock = new Object();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
+    // Real-time streamed gesture state (Android 8+ continueStroke) for zero-delay drag/scrub/swipe
+    private final Object gestureLock = new Object();
+    private GestureDescription.StrokeDescription activeStroke = null;
+    private boolean gestureInFlight = false;
+    private float streamLastX = 0f;
+    private float streamLastY = 0f;
+    private float pendingMoveX = 0f;
+    private float pendingMoveY = 0f;
+    private boolean hasPendingMove = false;
+    private boolean pendingUp = false;
+    private float pendingUpX = 0f;
+    private float pendingUpY = 0f;
+    private long pendingScrollMs = 0L;
+    private float pendingScrollDx = 0f;
+    private float pendingScrollDy = 0f;
+    private float pendingScrollStartX = 0f;
+    private float pendingScrollStartY = 0f;
+    private boolean hasPendingScroll = false;
+
     private int cachedRealW = 0;
     private int cachedRealH = 0;
     private long lastMetricsMs = 0L;
@@ -141,8 +160,142 @@ public class MirrorAccessibilityService extends AccessibilityService {
     }
 
     // -------------------------------------------------------------------------
-    // Touch & Gesture Controls
+    // Touch & Gesture Controls (Real-time API 26+ continueStroke streaming)
     // -------------------------------------------------------------------------
+
+    private void resetStreamStateLocked() {
+        activeStroke = null;
+        gestureInFlight = false;
+        hasPendingMove = false;
+        pendingUp = false;
+    }
+
+    private void dispatchStreamStepLocked(Path path, long durationMs, boolean willContinue) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        try {
+            long safeDur = Math.max(8L, Math.min(500L, durationMs));
+            GestureDescription.StrokeDescription next;
+            if (activeStroke == null) {
+                next = new GestureDescription.StrokeDescription(path, 0L, safeDur, willContinue);
+            } else {
+                next = activeStroke.continueStroke(path, 0L, safeDur, willContinue);
+            }
+            activeStroke = willContinue ? next : null;
+            gestureInFlight = true;
+
+            GestureDescription gesture = new GestureDescription.Builder().addStroke(next).build();
+            boolean accepted = dispatchGesture(gesture, new GestureResultCallback() {
+                @Override
+                public void onCompleted(GestureDescription gestureDescription) {
+                    onStreamGestureDone();
+                }
+
+                @Override
+                public void onCancelled(GestureDescription gestureDescription) {
+                    onStreamGestureCancelled();
+                }
+            }, mainHandler);
+            if (!accepted) {
+                resetStreamStateLocked();
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "stream dispatchGesture failed: " + e.getMessage());
+            resetStreamStateLocked();
+        }
+    }
+
+    private void onStreamGestureDone() {
+        synchronized (gestureLock) {
+            gestureInFlight = false;
+            if (activeStroke != null) {
+                if (pendingUp) {
+                    Path p = new Path();
+                    p.moveTo(streamLastX, streamLastY);
+                    if (Math.hypot(pendingUpX - streamLastX, pendingUpY - streamLastY) >= 1.0f) {
+                        p.lineTo(pendingUpX, pendingUpY);
+                    }
+                    streamLastX = pendingUpX;
+                    streamLastY = pendingUpY;
+                    pendingUp = false;
+                    hasPendingMove = false;
+                    dispatchStreamStepLocked(p, 12L, false);
+                    return;
+                }
+                if (hasPendingMove) {
+                    Path p = new Path();
+                    p.moveTo(streamLastX, streamLastY);
+                    p.lineTo(pendingMoveX, pendingMoveY);
+                    streamLastX = pendingMoveX;
+                    streamLastY = pendingMoveY;
+                    hasPendingMove = false;
+                    dispatchStreamStepLocked(p, 14L, true);
+                    return;
+                }
+                // Keep touch held with minimal heartbeat? No — only step on real move/up
+                return;
+            }
+            flushPendingScrollLocked();
+        }
+    }
+
+    private void onStreamGestureCancelled() {
+        synchronized (gestureLock) {
+            resetStreamStateLocked();
+            flushPendingScrollLocked();
+        }
+    }
+
+    private void flushPendingScrollLocked() {
+        if (!hasPendingScroll || activeStroke != null || gestureInFlight) return;
+        hasPendingScroll = false;
+        int[] dims = getRealDimensions(1080, 1920);
+        int realW = dims[0];
+        int realH = dims[1];
+        float sx = pendingScrollStartX;
+        float sy = pendingScrollStartY;
+        float ex = Math.max(12f, Math.min(realW - 12f, sx + pendingScrollDx));
+        float ey = Math.max(12f, Math.min(realH - 12f, sy + pendingScrollDy));
+        pendingScrollDx = 0f;
+        pendingScrollDy = 0f;
+        Path p = new Path();
+        p.moveTo(sx, sy);
+        p.lineTo(ex, ey);
+        dispatchSimpleGestureLocked(p, 90L);
+    }
+
+    private void dispatchSimpleGestureLocked(Path path, long durationMs) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return;
+        try {
+            long safeDur = Math.max(15L, Math.min(400L, durationMs));
+            GestureDescription.StrokeDescription stroke =
+                new GestureDescription.StrokeDescription(path, 0L, safeDur);
+            GestureDescription gesture = new GestureDescription.Builder().addStroke(stroke).build();
+            gestureInFlight = true;
+            boolean ok = dispatchGesture(gesture, new GestureResultCallback() {
+                @Override
+                public void onCompleted(GestureDescription gestureDescription) {
+                    synchronized (gestureLock) {
+                        gestureInFlight = false;
+                        flushPendingScrollLocked();
+                    }
+                }
+
+                @Override
+                public void onCancelled(GestureDescription gestureDescription) {
+                    synchronized (gestureLock) {
+                        gestureInFlight = false;
+                        flushPendingScrollLocked();
+                    }
+                }
+            }, mainHandler);
+            if (!ok) {
+                gestureInFlight = false;
+            }
+        } catch (Exception e) {
+            gestureInFlight = false;
+            Log.w(TAG, "dispatchGesture failed: " + e.getMessage());
+        }
+    }
 
     public void handleTouch(int action, long pointerId, int videoX, int videoY, int videoW, int videoH) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return;
@@ -153,8 +306,63 @@ public class MirrorAccessibilityService extends AccessibilityService {
         float x = Math.max(0f, Math.min(realW - 1f, (videoX / (float) Math.max(1, videoW)) * realW));
         float y = Math.max(0f, Math.min(realH - 1f, (videoY / (float) Math.max(1, videoH)) * realH));
 
+        // Real-time streaming path for primary pointer on Android 8+ (API 26+)
+        if (pointerId == 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            synchronized (gestureLock) {
+                if (action == 0) { // ACTION_DOWN -> start immediately!
+                    hasPendingScroll = false;
+                    pendingScrollDx = 0f;
+                    pendingScrollDy = 0f;
+                    resetStreamStateLocked();
+                    streamLastX = x;
+                    streamLastY = y;
+                    Path p = new Path();
+                    p.moveTo(x, y);
+                    dispatchStreamStepLocked(p, 16L, true);
+                } else if (action == 2) { // ACTION_MOVE -> stream live or coalesce
+                    if (activeStroke == null) return;
+                    if (Math.hypot(x - streamLastX, y - streamLastY) < 2.0f) return;
+                    if (gestureInFlight) {
+                        pendingMoveX = x;
+                        pendingMoveY = y;
+                        hasPendingMove = true;
+                    } else {
+                        Path p = new Path();
+                        p.moveTo(streamLastX, streamLastY);
+                        p.lineTo(x, y);
+                        streamLastX = x;
+                        streamLastY = y;
+                        dispatchStreamStepLocked(p, 14L, true);
+                    }
+                } else if (action == 1) { // ACTION_UP -> release cleanly!
+                    if (activeStroke == null) {
+                        Path tap = new Path();
+                        tap.moveTo(x, y);
+                        dispatchSimpleGestureLocked(tap, 25L);
+                        return;
+                    }
+                    if (gestureInFlight) {
+                        pendingUp = true;
+                        pendingUpX = x;
+                        pendingUpY = y;
+                    } else {
+                        Path p = new Path();
+                        p.moveTo(streamLastX, streamLastY);
+                        if (Math.hypot(x - streamLastX, y - streamLastY) >= 1.5f) {
+                            p.lineTo(x, y);
+                        }
+                        streamLastX = x;
+                        streamLastY = y;
+                        dispatchStreamStepLocked(p, 12L, false);
+                    }
+                }
+            }
+            return;
+        }
+
+        // Fallback for secondary multi-touch pointers or Android 7 (API 24-25)
         synchronized (pointers) {
-            if (action == 0) { // ACTION_DOWN
+            if (action == 0) {
                 PointerState st = new PointerState();
                 st.downX = x;
                 st.downY = y;
@@ -164,7 +372,7 @@ public class MirrorAccessibilityService extends AccessibilityService {
                 st.path = new Path();
                 st.path.moveTo(x, y);
                 pointers.put(pointerId, st);
-            } else if (action == 2) { // ACTION_MOVE
+            } else if (action == 2) {
                 PointerState st = pointers.get(pointerId);
                 if (st != null && st.path != null) {
                     if (Math.hypot(x - st.lastX, y - st.lastY) >= 2.0f) {
@@ -173,7 +381,7 @@ public class MirrorAccessibilityService extends AccessibilityService {
                         st.lastY = y;
                     }
                 }
-            } else if (action == 1) { // ACTION_UP
+            } else if (action == 1) {
                 PointerState st = pointers.remove(pointerId);
                 if (st == null || st.path == null) {
                     Path tap = new Path();
@@ -184,8 +392,8 @@ public class MirrorAccessibilityService extends AccessibilityService {
                 if (Math.hypot(x - st.lastX, y - st.lastY) >= 1.5f) {
                     st.path.lineTo(x, y);
                 }
-                long elapsed = Math.max(20L, Math.min(5000L, System.currentTimeMillis() - st.downTimeMs));
-                if (Math.hypot(x - st.downX, y - st.downY) < 10f && elapsed < 250L) {
+                long elapsed = Math.max(20L, Math.min(220L, System.currentTimeMillis() - st.downTimeMs));
+                if (Math.hypot(x - st.downX, y - st.downY) < 10f) {
                     elapsed = Math.min(elapsed, 40L);
                 }
                 dispatchStroke(st.path, elapsed);
@@ -195,14 +403,8 @@ public class MirrorAccessibilityService extends AccessibilityService {
 
     private void dispatchStroke(Path path, long durationMs) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return;
-        try {
-            long safeDur = Math.max(15L, Math.min(59000L, durationMs));
-            GestureDescription.StrokeDescription stroke =
-                new GestureDescription.StrokeDescription(path, 0L, safeDur);
-            GestureDescription gesture = new GestureDescription.Builder().addStroke(stroke).build();
-            dispatchGesture(gesture, null, null);
-        } catch (Exception e) {
-            Log.w(TAG, "dispatchGesture failed: " + e.getMessage());
+        synchronized (gestureLock) {
+            dispatchSimpleGestureLocked(path, durationMs);
         }
     }
 
@@ -212,17 +414,29 @@ public class MirrorAccessibilityService extends AccessibilityService {
         int realW = dims[0];
         int realH = dims[1];
 
-        float startX = Math.max(10f, Math.min(realW - 10f, (videoX / (float) Math.max(1, videoW)) * realW));
-        float startY = Math.max(10f, Math.min(realH - 10f, (videoY / (float) Math.max(1, videoH)) * realH));
-        float dx = hScroll * 180f;
-        float dy = vScroll * 220f;
-        float endX = Math.max(5f, Math.min(realW - 5f, startX + dx));
-        float endY = Math.max(5f, Math.min(realH - 5f, startY + dy));
+        float startX = Math.max(12f, Math.min(realW - 12f, (videoX / (float) Math.max(1, videoW)) * realW));
+        float startY = Math.max(realH * 0.15f, Math.min(realH * 0.85f, (videoY / (float) Math.max(1, videoH)) * realH));
+        // Meaningful swipe distance per mouse wheel notch so TikTok/Reels/Shorts flip cleanly
+        float dx = hScroll * Math.max(200f, realW * 0.35f);
+        float dy = vScroll * Math.max(300f, realH * 0.28f);
 
-        Path p = new Path();
-        p.moveTo(startX, startY);
-        p.lineTo(endX, endY);
-        dispatchStroke(p, 130L);
+        synchronized (gestureLock) {
+            if (activeStroke != null || gestureInFlight) {
+                pendingScrollStartX = startX;
+                pendingScrollStartY = startY;
+                pendingScrollDx = Math.max(-realW * 0.75f, Math.min(realW * 0.75f, pendingScrollDx + dx));
+                pendingScrollDy = Math.max(-realH * 0.65f, Math.min(realH * 0.65f, pendingScrollDy + dy));
+                pendingScrollMs = System.currentTimeMillis();
+                hasPendingScroll = true;
+                return;
+            }
+            float endX = Math.max(12f, Math.min(realW - 12f, startX + dx));
+            float endY = Math.max(12f, Math.min(realH - 12f, startY + dy));
+            Path p = new Path();
+            p.moveTo(startX, startY);
+            p.lineTo(endX, endY);
+            dispatchSimpleGestureLocked(p, 90L);
+        }
     }
 
     // -------------------------------------------------------------------------

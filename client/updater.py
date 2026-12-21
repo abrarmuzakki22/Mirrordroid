@@ -21,7 +21,7 @@ from typing import Callable, Optional, Tuple
 
 logger = logging.getLogger("mirrordroid.updater")
 
-APP_VERSION = "1.1.5"
+APP_VERSION = "1.1.6"
 GITHUB_REPO = "abrarmuzakki22/Mirrordroid"
 RELEASES_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 RELEASES_PAGE_URL = f"https://github.com/{GITHUB_REPO}/releases"

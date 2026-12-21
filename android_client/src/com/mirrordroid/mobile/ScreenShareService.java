@@ -24,7 +24,6 @@ import android.view.Surface;
 import android.view.WindowManager;
 
 import java.io.DataInputStream;
-import java.io.DataOutputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.ByteBuffer;
@@ -46,7 +45,7 @@ public class ScreenShareService extends Service {
     private static final long PTS_FLAG_CONFIG = 1L << 63;
     private static final long PTS_FLAG_KEYFRAME = 1L << 62;
     private static final long PTS_MASK = (1L << 62) - 1L;
-    private static final int I_FRAME_INTERVAL = 1;
+    private static final int I_FRAME_INTERVAL = 2;
 
     private static volatile boolean running = false;
     private static volatile int activeSessionId = 0;
@@ -150,9 +149,9 @@ public class ScreenShareService extends Service {
         int alignedH = align16(baseH);
 
         int[][] attempts = new int[][] {
-            { baseW, baseH, 3_000_000, 60, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR },
-            { alignedW, alignedH, 2_500_000, 30, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR },
-            { alignedW, alignedH, 2_000_000, 30, -1 },
+            { baseW, baseH, 2_500_000, 60, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR },
+            { alignedW, alignedH, 2_000_000, 30, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR },
+            { alignedW, alignedH, 1_500_000, 30, -1 },
         };
 
         Exception lastEx = null;
@@ -183,9 +182,6 @@ public class ScreenShareService extends Service {
                     } catch (Throwable ignored) {}
                     try {
                         format.setInteger("low-latency", 1);
-                    } catch (Throwable ignored) {}
-                    try {
-                        format.setInteger(MediaFormat.KEY_INTRA_REFRESH_PERIOD, 30);
                     } catch (Throwable ignored) {}
                     if (Build.VERSION.SDK_INT >= 29) {
                         try {
@@ -375,7 +371,7 @@ public class ScreenShareService extends Service {
                     }
                     if (outIdx == MediaCodec.INFO_TRY_AGAIN_LATER) {
                         long nowMs = System.currentTimeMillis();
-                        if (nowMs - lastSentMs > 1000) {
+                        if (nowMs - lastSentMs > 2500) {
                             long hbPts = (System.nanoTime() / 1000L) & PTS_MASK;
                             headerWrap.clear();
                             headerWrap.putLong(hbPts);
