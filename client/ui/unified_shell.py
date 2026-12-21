@@ -389,7 +389,12 @@ class UnifiedWorkspaceWindow(QMainWindow):
         from PySide6.QtWidgets import QMessageBox
         from PySide6.QtGui import QDesktopServices
         from PySide6.QtCore import QUrl
-        from client.updater import APP_VERSION, RELEASES_PAGE_URL, download_and_apply_windows_update
+        from client.updater import (
+            APP_VERSION,
+            RELEASES_PAGE_URL,
+            choose_best_update_url,
+            download_and_apply_windows_update,
+        )
 
         self.btn_check_update.setEnabled(True)
         self.btn_check_update.setText("⟳ Update")
@@ -418,17 +423,24 @@ class UnifiedWorkspaceWindow(QMainWindow):
             )
             return
 
+        target_url, is_patch = choose_best_update_url(info)
+        mode_note = (
+            "\n\nMode update cepat (patch kecil, otomatis lanjut jika terputus)."
+            if is_patch
+            else "\n\nFile unduhan akan disimpan di cache & otomatis lanjut jika terputus."
+        )
         msg = (
             f"Tersedia versi baru: v{info.latest_version} (terpasang: v{info.current_version}).\n\n"
             f"{info.release_notes or 'Pembaruan perbaikan bug dan peningkatan performa.'}"
+            f"{mode_note}"
         )
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Icon.Information)
         box.setWindowTitle("Pembaruan Tersedia")
         box.setText(msg)
-        can_auto = bool(getattr(sys, "frozen", False) and os.name == "nt" and info.zip_download_url)
+        can_auto = bool(getattr(sys, "frozen", False) and os.name == "nt" and target_url)
         install_btn = box.addButton(
-            "Download & Update Otomatis" if can_auto else "Buka Halaman Download",
+            "Update Cepat (Patch)" if (can_auto and is_patch) else ("Download & Update Otomatis" if can_auto else "Buka Halaman Download"),
             QMessageBox.ButtonRole.AcceptRole,
         )
         box.addButton("Nanti", QMessageBox.ButtonRole.RejectRole)
@@ -454,9 +466,10 @@ class UnifiedWorkspaceWindow(QMainWindow):
         def _dl():
             try:
                 ok = download_and_apply_windows_update(
-                    info.zip_download_url,
+                    target_url,
                     progress_cb=_on_prog,
                     cancel_event=cancel_ev,
+                    version=info.latest_version,
                 )
                 QTimer.singleShot(0, self, lambda success=ok, cancelled=cancel_ev.is_set(): self._on_update_downloaded(success, "", cancelled))
             except Exception as exc:

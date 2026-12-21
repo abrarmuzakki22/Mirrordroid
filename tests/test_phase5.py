@@ -233,6 +233,89 @@ class TestPackagingSanity(unittest.TestCase):
             win.remote_panel.shutdown_service()
             win.close()
 
+    def test_updater_chooses_patch_for_same_minor(self):
+        import tempfile
+        from client.updater import UpdateInfo, choose_best_update_url
+
+        info = UpdateInfo(
+            current_version="1.1.4",
+            latest_version="1.1.5",
+            has_update=True,
+            release_url="https://example.com/rel",
+            zip_download_url="https://example.com/full.zip",
+            patch_download_url="https://example.com/patch.zip",
+        )
+        with tempfile.TemporaryDirectory() as td:
+            os.makedirs(os.path.join(td, "_internal"))
+            url, is_patch = choose_best_update_url(info, install_dir=td)
+            self.assertEqual(url, "https://example.com/patch.zip")
+            self.assertTrue(is_patch)
+
+            # Major/minor bump must fall back to full portable ZIP
+            major_info = UpdateInfo(**{**info.__dict__, "latest_version": "1.2.0"})
+            url2, is_patch2 = choose_best_update_url(major_info, install_dir=td)
+            self.assertEqual(url2, "https://example.com/full.zip")
+            self.assertFalse(is_patch2)
+
+    def test_updater_reuses_cache_and_resumes_partial(self):
+        import io
+        import tempfile
+        import zipfile
+        from unittest.mock import patch
+        from client.updater import _cache_paths_for_url, download_and_apply_windows_update
+
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("MirrorDroid/CARA_PAKAI.txt", "ok")
+        valid_zip_bytes = buf.getvalue()
+        fake_url = "https://example.com/MirrorDroid-AppPatch.zip"
+
+        with tempfile.TemporaryDirectory() as td:
+            _, cached_zip, part_zip = _cache_paths_for_url(fake_url, "1.1.5", td)
+            # 1. Pre-populate valid cache -> must NOT call urlopen at all
+            with open(cached_zip, "wb") as f:
+                f.write(valid_zip_bytes)
+            with patch("urllib.request.urlopen", side_effect=AssertionError("Should reuse cache")):
+                ok = download_and_apply_windows_update(
+                    fake_url, version="1.1.5", cache_dir=td, launch_updater=False
+                )
+            self.assertTrue(ok)
+
+            # 2. Pre-populate partial .part file -> must send Range header and resume
+            os.remove(cached_zip)
+            split = len(valid_zip_bytes) // 2
+            with open(part_zip, "wb") as f:
+                f.write(valid_zip_bytes[:split])
+
+            seen_headers = {}
+
+            class _FakeResp:
+                status = 206
+                headers = {
+                    "Content-Length": str(len(valid_zip_bytes) - split),
+                    "Content-Range": f"bytes {split}-{len(valid_zip_bytes)-1}/{len(valid_zip_bytes)}",
+                }
+                def __init__(self, payload):
+                    self._bio = io.BytesIO(payload)
+                def read(self, n=-1):
+                    return self._bio.read(n)
+                def __enter__(self):
+                    return self
+                def __exit__(self, *a):
+                    return False
+
+            def _fake_urlopen(req, timeout=60):
+                seen_headers["Range"] = req.headers.get("Range")
+                return _FakeResp(valid_zip_bytes[split:])
+
+            with patch("urllib.request.urlopen", side_effect=_fake_urlopen):
+                ok2 = download_and_apply_windows_update(
+                    fake_url, version="1.1.5", cache_dir=td, launch_updater=False
+                )
+            self.assertTrue(ok2)
+            self.assertEqual(seen_headers.get("Range"), f"bytes={split}-")
+            self.assertTrue(os.path.isfile(cached_zip))
+
 
 if __name__ == "__main__":
     unittest.main()

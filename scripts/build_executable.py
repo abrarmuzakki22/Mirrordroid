@@ -220,6 +220,22 @@ def create_portable_zip(dist_dir: str) -> str:
 
     size_mb = os.path.getsize(zip_path) / (1024 * 1024)
     print(f"[OK] Portable ZIP ready: {zip_path} ({size_mb:.1f} MB)\n")
+
+    # Lightweight patch ZIP (~6 MB) containing only app binaries & metadata so
+    # existing users don't have to re-download ~90 MB of unchanged Qt/FFmpeg DLLs.
+    patch_zip_path = os.path.join(dist_parent, "MirrorDroid-AppPatch.zip")
+    if os.path.exists(patch_zip_path):
+        os.remove(patch_zip_path)
+    patch_files = ["MirrorDroid.exe", "mirrordroid-server.jar", "CARA_PAKAI.txt", "qt.conf"]
+    print(f"Creating lightweight app patch archive: {patch_zip_path} ...")
+    with zipfile.ZipFile(patch_zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as pzf:
+        for fname in patch_files:
+            full_path = os.path.join(dist_dir, fname)
+            if os.path.isfile(full_path):
+                rel_path = os.path.relpath(full_path, dist_parent)
+                pzf.write(full_path, rel_path)
+    patch_mb = os.path.getsize(patch_zip_path) / (1024 * 1024)
+    print(f"[OK] App patch ZIP ready: {patch_zip_path} ({patch_mb:.1f} MB)\n")
     return zip_path
 
 

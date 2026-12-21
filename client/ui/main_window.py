@@ -281,6 +281,12 @@ QPushButton.stripBtn:checked {
     color: #38bdf8;
 }
 
+QPushButton:disabled {
+    color: #64748b;
+    background-color: rgba(15, 23, 42, 0.42);
+    border: 1px dashed rgba(148, 163, 184, 0.25);
+}
+
 QPushButton#navBackBtn {
     color: #38bdf8;
     font-weight: 700;
@@ -999,6 +1005,7 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         self._init_ui()
         self._init_video_pipeline()
         self._init_audio_pipeline()
+        self._apply_dev_mode_feature_gates()
 
         try:
             from client.session import register_window
@@ -1064,6 +1071,21 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         self.quick_actions_frame = self._build_quick_actions(self.top_overlay)
         to_layout.addWidget(self.quick_actions_frame)
 
+        # Compact banner shown only in developer-mode-free APK mirroring mode
+        self.no_dev_banner = QLabel(
+            "⚠ Mode Tanpa Dev — Fitur yang dikunci tidak bisa diklik. "
+            "Untuk memakai fitur ini, sambungkan dengan Dev Mode."
+        )
+        self.no_dev_banner.setObjectName("noDevNoticeBanner")
+        self.no_dev_banner.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.no_dev_banner.setStyleSheet(
+            "QLabel#noDevNoticeBanner { background-color: rgba(245, 158, 11, 0.14); "
+            "color: #fcd34d; border-bottom: 1px solid rgba(245, 158, 11, 0.28); "
+            "padding: 3px 10px; font-size: 11px; font-weight: 600; }"
+        )
+        self.no_dev_banner.setVisible(False)
+        to_layout.addWidget(self.no_dev_banner)
+
         # 3. Left Floating Toolbox
         self.floating_toolbox = self._build_floating_toolbox()
 
@@ -1089,6 +1111,39 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         self.setCentralWidget(self.overlay_container)
 
         self._setup_shortcuts()
+        self._apply_dev_mode_feature_gates()
+
+    @property
+    def _is_apk_no_dev_mode(self) -> bool:
+        return self.serial is None and getattr(self.reader, "host", "") not in ("", "127.0.0.1", "localhost", "demo")
+
+    def _apply_dev_mode_feature_gates(self):
+        """Disables controls requiring ADB / Dev Mode when connected via no-dev APK mode."""
+        dev_tip = "Untuk memakai fitur ini, sambungkan dengan Dev Mode."
+        no_dev = self._is_apk_no_dev_mode
+        if hasattr(self, "no_dev_banner") and self.no_dev_banner is not None:
+            self.no_dev_banner.setVisible(no_dev)
+
+        gated = [
+            (getattr(self, "mute_btn", None), "🎧 Audio (Dev Mode)"),
+            (getattr(self, "screen_off_btn", None), "🌙 Layar Off (Dev Mode)"),
+            (getattr(self, "rotate_btn", None), "⟳ Putar (Dev Mode)"),
+            (getattr(self, "right_screen_off_btn", None), None),
+            (getattr(self, "right_rotate_btn", None), None),
+            (getattr(self, "apk_btn", None), None),
+        ]
+        if no_dev:
+            for btn, locked_label in gated:
+                if btn is None:
+                    continue
+                btn.setEnabled(False)
+                btn.setToolTip(dev_tip)
+                if locked_label is not None:
+                    btn.setText(locked_label)
+            if hasattr(self, "mute_btn") and self.mute_btn is not None:
+                self.mute_btn.setProperty("active", "false")
+                self.mute_btn.style().unpolish(self.mute_btn)
+                self.mute_btn.style().polish(self.mute_btn)
 
     def _build_fluent_header(self, parent: QWidget) -> QFrame:
         header = QFrame(parent)
@@ -1425,11 +1480,11 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         tb_col.addWidget(self.record_btn)
 
         # Tool 3: Install APK / Push File
-        apk_btn = QPushButton("📁")
-        apk_btn.setProperty("class", "toolIconBtn")
-        apk_btn.setToolTip("Install APK / Push File to Phone")
-        apk_btn.clicked.connect(self._install_apk)
-        tb_col.addWidget(apk_btn)
+        self.apk_btn = QPushButton("📁")
+        self.apk_btn.setProperty("class", "toolIconBtn")
+        self.apk_btn.setToolTip("Install APK / Push File to Phone")
+        self.apk_btn.clicked.connect(self._install_apk)
+        tb_col.addWidget(self.apk_btn)
 
         # Tool 4: Notifications
         notif_btn = QPushButton("🔔")
@@ -1501,11 +1556,11 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         tb_col.addSpacing(4)
 
         # Tool 4: Rotate Screen
-        rot_btn = QPushButton("⟳")
-        rot_btn.setProperty("class", "toolIconBtn")
-        rot_btn.setToolTip("Rotate Device Screen (Portrait / Landscape)")
-        rot_btn.clicked.connect(self._on_rotate_clicked)
-        tb_col.addWidget(rot_btn)
+        self.right_rotate_btn = QPushButton("⟳")
+        self.right_rotate_btn.setProperty("class", "toolIconBtn")
+        self.right_rotate_btn.setToolTip("Rotate Device Screen (Portrait / Landscape)")
+        self.right_rotate_btn.clicked.connect(self._on_rotate_clicked)
+        tb_col.addWidget(self.right_rotate_btn)
 
         # Tool 5: Screen Off / Sleep
         self.right_screen_off_btn = QPushButton("🌙")
@@ -1739,7 +1794,13 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         if not file_paths:
             return
         if not self.adb or not self.serial:
-            QMessageBox.warning(self, "No Device", "No ADB device connected to receive dropped files.")
+            msg = (
+                "Untuk memakai fitur ini, sambungkan dengan Dev Mode."
+                if self._is_apk_no_dev_mode
+                else "No ADB device connected to receive dropped files."
+            )
+            self.status_bar.showMessage(msg, 5000)
+            QMessageBox.information(self, "Butuh Dev Mode", msg) if self._is_apk_no_dev_mode else QMessageBox.warning(self, "No Device", msg)
             return
 
         def _handle_dropped_files():
@@ -1775,7 +1836,13 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         if not path:
             return
         if not self.adb or not self.serial:
-            QMessageBox.warning(self, "No Device", "No ADB device connected to install APK.")
+            msg = (
+                "Untuk memakai fitur ini, sambungkan dengan Dev Mode."
+                if self._is_apk_no_dev_mode
+                else "No ADB device connected to install APK."
+            )
+            self.status_bar.showMessage(msg, 5000)
+            QMessageBox.information(self, "Butuh Dev Mode", msg) if self._is_apk_no_dev_mode else QMessageBox.warning(self, "No Device", msg)
             return
         self.status_bar.showMessage(f"Installing {os.path.basename(path)}...", 0)
         def _worker():
@@ -1788,7 +1855,7 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         threading.Thread(target=_worker, daemon=True).start()
 
     def _expand_notifications(self):
-        """Pulls down the Android notification shade via ADB."""
+        """Pulls down the Android notification shade via ADB or Accessibility Service."""
         if self.adb and self.serial:
             try:
                 threading.Thread(
@@ -1798,6 +1865,12 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
                 self.status_bar.showMessage("Notifications pulled down", 2000)
             except Exception as e:
                 logger.error(f"Failed to expand notifications: {e}")
+        elif self.controller and self.controller.sender:
+            try:
+                self.controller.sender.expand_notification_panel()
+                self.status_bar.showMessage("Panel notifikasi dibuka", 2000)
+            except Exception as e:
+                logger.error(f"Failed to expand notifications via APK control: {e}")
 
     def _open_device_picker(self):
         """Opens the Device Connection Manager for switching devices or launching dual screens."""
@@ -2260,6 +2333,9 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
     def _sync_audio_mute_button(self):
         if not hasattr(self, 'mute_btn'):
             return
+        if self._is_apk_no_dev_mode:
+            self._apply_dev_mode_feature_gates()
+            return
         mode = getattr(self, '_audio_output_mode', 'only_laptop')
         is_running = bool(self.audio_player and self.audio_thread and self.audio_thread.isRunning())
         is_muted = self.audio_player.is_muted() if self.audio_player else getattr(self.settings_manager.current, 'audio_muted', False)
@@ -2498,6 +2574,9 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
 
     def _update_audio_btn_tooltip(self):
         if hasattr(self, 'mute_btn'):
+            if self._is_apk_no_dev_mode:
+                self.mute_btn.setToolTip("Untuk memakai fitur ini, sambungkan dengan Dev Mode.")
+                return
             dup_mode = "Duplikasi HP" if (hasattr(self, 'settings_manager') and self.settings_manager.current.audio_dup) else "HP Mute (Hanya Laptop)"
             if self.audio_player:
                 dev = self.audio_player.device_name

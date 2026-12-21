@@ -44,6 +44,7 @@ jobs:
           name: MirrorDroid-Windows-Portable
           path: |
             dist/MirrorDroid-Windows-Portable.zip
+            dist/MirrorDroid-AppPatch.zip
             MirrorDroidMobile.apk
 
       - name: Attach to GitHub Release (on tag push)
@@ -52,4 +53,5 @@ jobs:
         with:
           files: |
             dist/MirrorDroid-Windows-Portable.zip
+            dist/MirrorDroid-AppPatch.zip
             MirrorDroidMobile.apk

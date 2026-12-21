@@ -92,7 +92,7 @@ def test_build_apk_mirror_window_creates_mainwindow_and_closes_on_error():
     win = build_apk_mirror_window(
         v_srv,
         c_srv,
-        peer_ip="127.0.0.1",
+        peer_ip="192.168.1.50",
         adb=_DummyAdb(),
         on_switch_to_remote_pc=lambda: None,
     )
@@ -103,6 +103,19 @@ def test_build_apk_mirror_window_creates_mainwindow_and_closes_on_error():
         assert win.serial is None
         assert win.adb is not None
         assert win._embedded_in_workspace is True
+        assert win._is_apk_no_dev_mode is True
+        assert "sambungkan dengan Dev Mode" in win.no_dev_banner.text()
+        for btn in (
+            win.mute_btn,
+            win.screen_off_btn,
+            win.right_screen_off_btn,
+            win.rotate_btn,
+            win.right_rotate_btn,
+            win.apk_btn,
+        ):
+            assert btn.isEnabled() is False
+            assert "sambungkan dengan Dev Mode" in btn.toolTip()
+        assert win.back_btn.isEnabled() is True
     finally:
         win.close()
         _app.processEvents()
