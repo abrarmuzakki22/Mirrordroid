@@ -2939,8 +2939,11 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         if not self.reconnect_callback:
             self._stream_dead = True
             _close_quietly(self.reader)
-            self.video_widget.show_overlay("Stream stopped")
-            QMessageBox.warning(self, "Disconnected", f"Video stream disconnected: {message}")
+            if self._embedded_in_workspace:
+                self.video_widget.show_overlay(f"Stream terputus: {message}")
+            else:
+                self.video_widget.show_overlay("Stream stopped")
+                QMessageBox.warning(self, "Disconnected", f"Video stream disconnected: {message}")
             return
 
         self._reconnecting = True

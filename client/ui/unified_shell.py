@@ -621,7 +621,7 @@ class UnifiedWorkspaceWindow(QMainWindow):
         picker.connect_accepted.connect(lambda p=picker: self._on_picker_connect(p))
         picker.demo_requested.connect(self._on_picker_demo)
         picker.remote_pc_requested.connect(lambda: self.switch_mode(1))
-        picker.apk_mirror_connected.connect(self._on_picker_apk_mirror)
+        picker.apk_mirror_connected.connect(self._on_picker_apk_mirror, Qt.ConnectionType.QueuedConnection)
         self._device_picker = picker
         self.phone_layout.addWidget(picker, 1)
         self._update_top_bar_visibility()
@@ -669,6 +669,10 @@ class UnifiedWorkspaceWindow(QMainWindow):
                 self.phone_layout.addWidget(win, 1)
                 win.show()
                 self.switch_mode(0)
+                if self.isMinimized() or not self.isVisible():
+                    self.showNormal()
+                self.raise_()
+                self.activateWindow()
             else:
                 self._show_device_picker_inline()
         except Exception as e:

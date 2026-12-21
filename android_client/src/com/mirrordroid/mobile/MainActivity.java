@@ -1819,6 +1819,17 @@ public class MainActivity extends Activity {
             btnStartCast.setText(casting ? "⏹ Hentikan Mirror ke Laptop" : "▶ Mulai Mirror Layar HP ke Laptop");
             btnStartCast.setBackground(cardBg(casting ? "#DC2626" : "#0284C7", casting ? "#F87171" : "#38BDF8", 12));
         }
+        if (txtCastStatus != null) {
+            String err = ScreenShareService.getLastError();
+            String st = ScreenShareService.getLastStatus();
+            if (err != null && !err.isEmpty() && !ScreenShareService.isRunning()) {
+                txtCastStatus.setText("⚠ " + err);
+                txtCastStatus.setTextColor(Color.parseColor("#FCA5A5"));
+            } else if (st != null && !st.isEmpty()) {
+                txtCastStatus.setText(st);
+                txtCastStatus.setTextColor(Color.parseColor(ScreenShareService.isRunning() ? "#34D399" : "#94A3B8"));
+            }
+        }
     }
 
     private void startPhoneCastFlow() {
@@ -1898,10 +1909,13 @@ public class MainActivity extends Activity {
                     startService(svc);
                 }
                 if (txtCastStatus != null) {
-                    txtCastStatus.setText("● Terhubung ke Laptop " + pendingCastIp + " (60 FPS)");
+                    txtCastStatus.setText("Menghubungkan ke Laptop " + pendingCastIp + "...");
+                    txtCastStatus.setTextColor(Color.parseColor("#38BDF8"));
                 }
                 if (btnStartCast != null) {
-                    btnStartCast.postDelayed(this::refreshCastCardState, 350);
+                    btnStartCast.postDelayed(this::refreshCastCardState, 500);
+                    btnStartCast.postDelayed(this::refreshCastCardState, 1500);
+                    btnStartCast.postDelayed(this::refreshCastCardState, 3000);
                 }
             } else {
                 if (txtCastStatus != null) txtCastStatus.setText("Izin rekam layar dibatalkan.");

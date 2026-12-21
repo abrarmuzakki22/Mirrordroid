@@ -14,8 +14,12 @@ import android.media.MediaFormat;
 import android.media.projection.MediaProjection;
 import android.media.projection.MediaProjectionManager;
 import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.util.DisplayMetrics;
+import android.util.Log;
 import android.view.Surface;
 import android.view.WindowManager;
 
@@ -27,6 +31,8 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 
 public class ScreenShareService extends Service {
+    private static final String TAG = "MirrorDroidCast";
+
     public static final String ACTION_START = "com.mirrordroid.ACTION_START_CAST";
     public static final String ACTION_STOP = "com.mirrordroid.ACTION_STOP_CAST";
     public static final String EXTRA_RESULT_CODE = "result_code";
@@ -39,10 +45,16 @@ public class ScreenShareService extends Service {
     private static final int NOTIF_ID = 27190;
     private static final long PTS_FLAG_CONFIG = 1L << 63;
     private static final long PTS_FLAG_KEYFRAME = 1L << 62;
+    private static final long PTS_MASK = (1L << 62) - 1L;
+    private static final int I_FRAME_INTERVAL = 1;
 
     private static volatile boolean running = false;
+    private static volatile int activeSessionId = 0;
+    private static volatile String lastError = "";
+    private static volatile String lastStatus = "";
 
     private MediaProjection mediaProjection;
+    private MediaProjection.Callback projectionCallback;
     private VirtualDisplay virtualDisplay;
     private MediaCodec encoder;
     private Surface inputSurface;
@@ -55,6 +67,14 @@ public class ScreenShareService extends Service {
         return running;
     }
 
+    public static String getLastError() {
+        return lastError;
+    }
+
+    public static String getLastStatus() {
+        return lastStatus;
+    }
+
     @Override
     public IBinder onBind(Intent intent) {
         return null;
@@ -63,6 +83,8 @@ public class ScreenShareService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent == null || ACTION_STOP.equals(intent.getAction())) {
+            lastError = "";
+            lastStatus = "Mirroring dihentikan.";
             stopCasting();
             stopSelf();
             return START_NOT_STICKY;
@@ -76,6 +98,8 @@ public class ScreenShareService extends Service {
             int controlPort = intent.getIntExtra(EXTRA_CONTROL_PORT, 27191);
 
             if (resultCode == 0 || resultData == null || desktopIp == null || desktopIp.trim().isEmpty()) {
+                lastError = "Data izin rekam layar atau IP laptop tidak valid.";
+                lastStatus = lastError;
                 stopSelf();
                 return START_NOT_STICKY;
             }
@@ -114,19 +138,125 @@ public class ScreenShareService extends Service {
         }
     }
 
+    private static int align16(int v) {
+        int aligned = (v + 15) & ~15;
+        return Math.max(256, aligned);
+    }
+
+    private MediaCodec createConfiguredEncoder(int[] dimsOut) throws Exception {
+        int baseW = dimsOut[0];
+        int baseH = dimsOut[1];
+        int alignedW = align16(baseW);
+        int alignedH = align16(baseH);
+
+        int[][] attempts = new int[][] {
+            { baseW, baseH, 4_000_000, 60, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR },
+            { alignedW, alignedH, 3_000_000, 30, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR },
+            { alignedW, alignedH, 2_000_000, 30, -1 },
+        };
+
+        Exception lastEx = null;
+        for (int i = 0; i < attempts.length; i++) {
+            int w = attempts[i][0];
+            int h = attempts[i][1];
+            int bitrate = attempts[i][2];
+            int fps = attempts[i][3];
+            int bitrateMode = attempts[i][4];
+            MediaCodec codec = null;
+            try {
+                MediaFormat format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h);
+                format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
+                format.setInteger(MediaFormat.KEY_BIT_RATE, bitrate);
+                format.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
+                format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, I_FRAME_INTERVAL);
+                if (bitrateMode >= 0) {
+                    try {
+                        format.setInteger(MediaFormat.KEY_BITRATE_MODE, bitrateMode);
+                    } catch (Throwable ignored) {}
+                }
+                if (i == 0) {
+                    try {
+                        format.setInteger(MediaFormat.KEY_PRIORITY, 0);
+                    } catch (Throwable ignored) {}
+                    if (Build.VERSION.SDK_INT >= 29) {
+                        try {
+                            format.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0);
+                        } catch (Throwable ignored) {}
+                    }
+                    if (Build.VERSION.SDK_INT >= 30) {
+                        try {
+                            format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1);
+                        } catch (Throwable ignored) {}
+                    }
+                }
+                codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
+                codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+                dimsOut[0] = w;
+                dimsOut[1] = h;
+                Log.i(TAG, "Configured H.264 encoder (attempt " + (i + 1) + "): " + w + "x" + h + " @" + fps + "fps " + bitrate + "bps");
+                return codec;
+            } catch (Exception ex) {
+                lastEx = ex;
+                Log.w(TAG, "Encoder configure attempt " + (i + 1) + " failed: " + ex.getMessage());
+                if (codec != null) {
+                    try { codec.release(); } catch (Exception ignored) {}
+                }
+            }
+        }
+        throw lastEx != null ? lastEx : new IllegalStateException("Gagal menginisialisasi encoder H.264");
+    }
+
     private void startCasting(int resultCode, Intent resultData, String desktopIp, int videoPort, int controlPort) {
         stopCasting();
+        final int sessionId = ++activeSessionId;
+        lastError = "";
+        lastStatus = "Menyiapkan perekaman layar...";
         running = true;
 
         MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
         if (mpm == null) {
+            lastError = "MediaProjection tidak didukung di perangkat ini.";
+            lastStatus = lastError;
+            stopCasting();
             stopSelf();
             return;
         }
-        mediaProjection = mpm.getMediaProjection(resultCode, resultData);
-        if (mediaProjection == null) {
+        try {
+            mediaProjection = mpm.getMediaProjection(resultCode, resultData);
+        } catch (Exception e) {
+            lastError = "Gagal membuka MediaProjection: " + e.getMessage();
+            lastStatus = lastError;
+            Log.e(TAG, lastError, e);
+            stopCasting();
             stopSelf();
             return;
+        }
+        if (mediaProjection == null) {
+            lastError = "Izin MediaProjection ditolak atau kadaluarsa.";
+            lastStatus = lastError;
+            stopCasting();
+            stopSelf();
+            return;
+        }
+
+        // Android 14+ (API 34) REQUIRES registering a MediaProjection.Callback BEFORE createVirtualDisplay()
+        projectionCallback = new MediaProjection.Callback() {
+            @Override
+            public void onStop() {
+                if (sessionId == activeSessionId) {
+                    Log.i(TAG, "MediaProjection stopped by system");
+                    if (lastError.isEmpty()) {
+                        lastStatus = "Perekaman layar dihentikan oleh sistem.";
+                    }
+                    stopCasting();
+                    stopSelf();
+                }
+            }
+        };
+        try {
+            mediaProjection.registerCallback(projectionCallback, new Handler(Looper.getMainLooper()));
+        } catch (Throwable t) {
+            Log.w(TAG, "registerCallback warning: " + t.getMessage());
         }
 
         DisplayMetrics dm = new DisplayMetrics();
@@ -138,7 +268,7 @@ public class ScreenShareService extends Service {
         int rawH = dm.heightPixels > 0 ? dm.heightPixels : 1920;
         int dpi = dm.densityDpi > 0 ? dm.densityDpi : 320;
 
-        // Scale down gently so hardware H.264 encoder keeps 60 FPS with low latency
+        // Scale down gently so hardware H.264 encoder stays fast with low latency
         int maxDim = 1280;
         int major = Math.max(rawW, rawH);
         int minor = Math.min(rawW, rawH);
@@ -146,19 +276,42 @@ public class ScreenShareService extends Service {
             minor = Math.round(minor * (maxDim / (float) major));
             major = maxDim;
         }
-        major = (major + 4) & ~7;
-        minor = (minor + 4) & ~7;
-        final int encW = (rawH > rawW) ? minor : major;
-        final int encH = (rawH > rawW) ? major : minor;
+        major = align16(major);
+        minor = align16(minor);
+        final int targetW = (rawH > rawW) ? minor : major;
+        final int targetH = (rawH > rawW) ? major : minor;
 
         videoThread = new Thread(() -> {
             try {
+                // 1. Configure MediaCodec + VirtualDisplay FIRST so we never send a handshake
+                //    followed immediately by EOF if the encoder/display fails on this device.
+                int[] actualDims = new int[] { targetW, targetH };
+                encoder = createConfiguredEncoder(actualDims);
+                final int encW = actualDims[0];
+                final int encH = actualDims[1];
+
+                inputSurface = encoder.createInputSurface();
+                virtualDisplay = mediaProjection.createVirtualDisplay(
+                    "MirrorDroidCast",
+                    encW, encH, dpi,
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                    inputSurface, null, null
+                );
+                encoder.start();
+
+                try {
+                    Bundle b = new Bundle();
+                    b.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0);
+                    encoder.setParameters(b);
+                } catch (Throwable ignored) {}
+
+                // 2. Connect video socket and send 69-byte MirrorDroid VideoHandshake
+                lastStatus = "Menghubungkan ke Laptop " + desktopIp + "...";
                 videoSocket = new Socket();
                 videoSocket.connect(new InetSocketAddress(desktopIp, videoPort), 5000);
                 videoSocket.setTcpNoDelay(true);
                 DataOutputStream out = new DataOutputStream(videoSocket.getOutputStream());
 
-                // Send 69-byte MirrorDroid VideoHandshake
                 byte[] nameBuf = new byte[64];
                 String devName = (Build.MANUFACTURER + " " + Build.MODEL).trim();
                 byte[] rawName = devName.getBytes(StandardCharsets.UTF_8);
@@ -169,53 +322,91 @@ public class ScreenShareService extends Service {
                 out.writeByte(1); // CODEC_H264
                 out.flush();
 
-                MediaFormat format = MediaFormat.createVideoFormat("video/avc", encW, encH);
-                format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
-                format.setInteger(MediaFormat.KEY_BIT_RATE, 6_000_000);
-                format.setInteger(MediaFormat.KEY_FRAME_RATE, 60);
-                format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
-
-                encoder = MediaCodec.createEncoderByType("video/avc");
-                encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
-                inputSurface = encoder.createInputSurface();
-                encoder.start();
-
-                virtualDisplay = mediaProjection.createVirtualDisplay(
-                    "MirrorDroidCast",
-                    encW, encH, dpi,
-                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-                    inputSurface, null, null
-                );
+                lastStatus = "● Terhubung ke Laptop " + desktopIp + " (" + encW + "x" + encH + ")";
+                Log.i(TAG, "Streaming started to " + desktopIp + ":" + videoPort + " (" + encW + "x" + encH + ")");
 
                 MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-                while (running) {
-                    int outIdx = encoder.dequeueOutputBuffer(info, 25000);
-                    if (outIdx >= 0) {
-                        ByteBuffer buf = encoder.getOutputBuffer(outIdx);
-                        if (buf != null && info.size > 0) {
-                            byte[] data = new byte[info.size];
-                            buf.position(info.offset);
-                            buf.limit(info.offset + info.size);
-                            buf.get(data);
+                byte[] payloadBuf = new byte[65536];
+                long lastSentMs = System.currentTimeMillis();
 
-                            long pts = info.presentationTimeUs;
-                            if ((info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
-                                pts = PTS_FLAG_CONFIG;
-                            } else if ((info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0) {
-                                pts |= PTS_FLAG_KEYFRAME;
+                while (running && sessionId == activeSessionId) {
+                    int outIdx = encoder.dequeueOutputBuffer(info, 25000);
+                    if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        MediaFormat outFmt = encoder.getOutputFormat();
+                        ByteBuffer csd0 = outFmt.getByteBuffer("csd-0");
+                        ByteBuffer csd1 = outFmt.getByteBuffer("csd-1");
+                        if (csd0 != null && csd0.remaining() > 0) {
+                            int len0 = csd0.remaining();
+                            int len1 = (csd1 != null) ? csd1.remaining() : 0;
+                            byte[] cfg = new byte[len0 + len1];
+                            csd0.get(cfg, 0, len0);
+                            if (csd1 != null && len1 > 0) {
+                                csd1.get(cfg, len0, len1);
                             }
-                            out.writeLong(pts);
-                            out.writeInt(data.length);
-                            out.write(data);
+                            out.writeLong(PTS_FLAG_CONFIG);
+                            out.writeInt(cfg.length);
+                            out.write(cfg);
                             out.flush();
+                            lastSentMs = System.currentTimeMillis();
                         }
-                        encoder.releaseOutputBuffer(outIdx, false);
+                        continue;
+                    }
+                    if (outIdx == MediaCodec.INFO_TRY_AGAIN_LATER) {
+                        long nowMs = System.currentTimeMillis();
+                        if (nowMs - lastSentMs > 1000) {
+                            long hbPts = (System.nanoTime() / 1000L) & PTS_MASK;
+                            out.writeLong(hbPts);
+                            out.writeInt(0);
+                            out.flush();
+                            lastSentMs = nowMs;
+                            try {
+                                Bundle sync = new Bundle();
+                                sync.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0);
+                                encoder.setParameters(sync);
+                            } catch (Throwable ignored) {}
+                        }
+                        continue;
+                    }
+                    if (outIdx >= 0) {
+                        try {
+                            ByteBuffer buf = encoder.getOutputBuffer(outIdx);
+                            if (buf != null && info.size > 0) {
+                                if (payloadBuf.length < info.size) {
+                                    payloadBuf = new byte[Math.max(info.size, payloadBuf.length * 2)];
+                                }
+                                buf.position(info.offset);
+                                buf.limit(info.offset + info.size);
+                                buf.get(payloadBuf, 0, info.size);
+
+                                long pts = info.presentationTimeUs & PTS_MASK;
+                                if ((info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
+                                    pts = PTS_FLAG_CONFIG;
+                                } else if ((info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0) {
+                                    pts |= PTS_FLAG_KEYFRAME;
+                                }
+                                out.writeLong(pts);
+                                out.writeInt(info.size);
+                                out.write(payloadBuf, 0, info.size);
+                                out.flush();
+                                lastSentMs = System.currentTimeMillis();
+                            }
+                        } finally {
+                            encoder.releaseOutputBuffer(outIdx, false);
+                        }
                     }
                 }
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                if (sessionId == activeSessionId && running) {
+                    String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                    lastError = "Gagal streaming: " + msg;
+                    lastStatus = lastError;
+                    Log.e(TAG, lastError, e);
+                }
             } finally {
-                stopCasting();
-                stopSelf();
+                if (sessionId == activeSessionId) {
+                    stopCasting();
+                    stopSelf();
+                }
             }
         }, "MD-ScreenCast-Video");
         videoThread.start();
@@ -227,7 +418,7 @@ public class ScreenShareService extends Service {
                 controlSocket.setTcpNoDelay(true);
                 DataInputStream in = new DataInputStream(controlSocket.getInputStream());
 
-                while (running) {
+                while (running && sessionId == activeSessionId) {
                     int type = in.readUnsignedByte();
                     MirrorAccessibilityService acc = MirrorAccessibilityService.getInstance();
                     if (type == 0) { // TYPE_INJECT_KEYCODE
@@ -286,7 +477,10 @@ public class ScreenShareService extends Service {
                         in.readByte();
                     }
                 }
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                if (sessionId == activeSessionId && running) {
+                    Log.w(TAG, "Control channel ended: " + e.getMessage());
+                }
             }
         }, "MD-ScreenCast-Control");
         controlThread.start();
@@ -308,6 +502,10 @@ public class ScreenShareService extends Service {
             inputSurface = null;
         }
         if (mediaProjection != null) {
+            if (projectionCallback != null) {
+                try { mediaProjection.unregisterCallback(projectionCallback); } catch (Exception ignored) {}
+                projectionCallback = null;
+            }
             try { mediaProjection.stop(); } catch (Exception ignored) {}
             mediaProjection = null;
         }
