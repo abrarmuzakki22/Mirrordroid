@@ -150,8 +150,8 @@ public class ScreenShareService extends Service {
         int alignedH = align16(baseH);
 
         int[][] attempts = new int[][] {
-            { baseW, baseH, 4_000_000, 60, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR },
-            { alignedW, alignedH, 3_000_000, 30, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR },
+            { baseW, baseH, 3_000_000, 60, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR },
+            { alignedW, alignedH, 2_500_000, 30, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR },
             { alignedW, alignedH, 2_000_000, 30, -1 },
         };
 
@@ -177,6 +177,15 @@ public class ScreenShareService extends Service {
                 if (i == 0) {
                     try {
                         format.setInteger(MediaFormat.KEY_PRIORITY, 0);
+                    } catch (Throwable ignored) {}
+                    try {
+                        format.setInteger(MediaFormat.KEY_LATENCY, 0);
+                    } catch (Throwable ignored) {}
+                    try {
+                        format.setInteger("low-latency", 1);
+                    } catch (Throwable ignored) {}
+                    try {
+                        format.setInteger(MediaFormat.KEY_INTRA_REFRESH_PERIOD, 30);
                     } catch (Throwable ignored) {}
                     if (Build.VERSION.SDK_INT >= 29) {
                         try {
@@ -310,27 +319,35 @@ public class ScreenShareService extends Service {
                 videoSocket = new Socket();
                 videoSocket.connect(new InetSocketAddress(desktopIp, videoPort), 5000);
                 videoSocket.setTcpNoDelay(true);
-                DataOutputStream out = new DataOutputStream(videoSocket.getOutputStream());
+                try {
+                    videoSocket.setSendBufferSize(128 * 1024);
+                } catch (Throwable ignored) {}
+                java.io.OutputStream rawOut = videoSocket.getOutputStream();
 
                 byte[] nameBuf = new byte[64];
                 String devName = (Build.MANUFACTURER + " " + Build.MODEL).trim();
                 byte[] rawName = devName.getBytes(StandardCharsets.UTF_8);
                 System.arraycopy(rawName, 0, nameBuf, 0, Math.min(rawName.length, 63));
-                out.write(nameBuf);
-                out.writeShort(encW);
-                out.writeShort(encH);
-                out.writeByte(1); // CODEC_H264
-                out.flush();
+                byte[] hsBuf = new byte[69];
+                System.arraycopy(nameBuf, 0, hsBuf, 0, 64);
+                hsBuf[64] = (byte) ((encW >> 8) & 0xFF);
+                hsBuf[65] = (byte) (encW & 0xFF);
+                hsBuf[66] = (byte) ((encH >> 8) & 0xFF);
+                hsBuf[67] = (byte) (encH & 0xFF);
+                hsBuf[68] = 1; // CODEC_H264
+                rawOut.write(hsBuf);
+                rawOut.flush();
 
                 lastStatus = "● Terhubung ke Laptop " + desktopIp + " (" + encW + "x" + encH + ")";
                 Log.i(TAG, "Streaming started to " + desktopIp + ":" + videoPort + " (" + encW + "x" + encH + ")");
 
                 MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-                byte[] payloadBuf = new byte[65536];
+                byte[] packetBuf = new byte[128 * 1024];
+                ByteBuffer headerWrap = ByteBuffer.wrap(packetBuf, 0, 12);
                 long lastSentMs = System.currentTimeMillis();
 
                 while (running && sessionId == activeSessionId) {
-                    int outIdx = encoder.dequeueOutputBuffer(info, 25000);
+                    int outIdx = encoder.dequeueOutputBuffer(info, 5000);
                     if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                         MediaFormat outFmt = encoder.getOutputFormat();
                         ByteBuffer csd0 = outFmt.getByteBuffer("csd-0");
@@ -338,15 +355,20 @@ public class ScreenShareService extends Service {
                         if (csd0 != null && csd0.remaining() > 0) {
                             int len0 = csd0.remaining();
                             int len1 = (csd1 != null) ? csd1.remaining() : 0;
-                            byte[] cfg = new byte[len0 + len1];
-                            csd0.get(cfg, 0, len0);
-                            if (csd1 != null && len1 > 0) {
-                                csd1.get(cfg, len0, len1);
+                            int total = len0 + len1;
+                            if (packetBuf.length < 12 + total) {
+                                packetBuf = new byte[Math.max(12 + total, packetBuf.length * 2)];
+                                headerWrap = ByteBuffer.wrap(packetBuf, 0, 12);
                             }
-                            out.writeLong(PTS_FLAG_CONFIG);
-                            out.writeInt(cfg.length);
-                            out.write(cfg);
-                            out.flush();
+                            headerWrap.clear();
+                            headerWrap.putLong(PTS_FLAG_CONFIG);
+                            headerWrap.putInt(total);
+                            csd0.get(packetBuf, 12, len0);
+                            if (csd1 != null && len1 > 0) {
+                                csd1.get(packetBuf, 12 + len0, len1);
+                            }
+                            rawOut.write(packetBuf, 0, 12 + total);
+                            rawOut.flush();
                             lastSentMs = System.currentTimeMillis();
                         }
                         continue;
@@ -355,9 +377,11 @@ public class ScreenShareService extends Service {
                         long nowMs = System.currentTimeMillis();
                         if (nowMs - lastSentMs > 1000) {
                             long hbPts = (System.nanoTime() / 1000L) & PTS_MASK;
-                            out.writeLong(hbPts);
-                            out.writeInt(0);
-                            out.flush();
+                            headerWrap.clear();
+                            headerWrap.putLong(hbPts);
+                            headerWrap.putInt(0);
+                            rawOut.write(packetBuf, 0, 12);
+                            rawOut.flush();
                             lastSentMs = nowMs;
                             try {
                                 Bundle sync = new Bundle();
@@ -367,32 +391,35 @@ public class ScreenShareService extends Service {
                         }
                         continue;
                     }
-                    if (outIdx >= 0) {
+                    // Drain this output buffer and any immediately ready subsequent buffers in one burst
+                    while (outIdx >= 0 && running && sessionId == activeSessionId) {
                         try {
                             ByteBuffer buf = encoder.getOutputBuffer(outIdx);
                             if (buf != null && info.size > 0) {
-                                if (payloadBuf.length < info.size) {
-                                    payloadBuf = new byte[Math.max(info.size, payloadBuf.length * 2)];
+                                if (packetBuf.length < 12 + info.size) {
+                                    packetBuf = new byte[Math.max(12 + info.size, packetBuf.length * 2)];
+                                    headerWrap = ByteBuffer.wrap(packetBuf, 0, 12);
                                 }
-                                buf.position(info.offset);
-                                buf.limit(info.offset + info.size);
-                                buf.get(payloadBuf, 0, info.size);
-
                                 long pts = info.presentationTimeUs & PTS_MASK;
                                 if ((info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
                                     pts = PTS_FLAG_CONFIG;
                                 } else if ((info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0) {
                                     pts |= PTS_FLAG_KEYFRAME;
                                 }
-                                out.writeLong(pts);
-                                out.writeInt(info.size);
-                                out.write(payloadBuf, 0, info.size);
-                                out.flush();
+                                headerWrap.clear();
+                                headerWrap.putLong(pts);
+                                headerWrap.putInt(info.size);
+                                buf.position(info.offset);
+                                buf.limit(info.offset + info.size);
+                                buf.get(packetBuf, 12, info.size);
+                                rawOut.write(packetBuf, 0, 12 + info.size);
+                                rawOut.flush();
                                 lastSentMs = System.currentTimeMillis();
                             }
                         } finally {
                             encoder.releaseOutputBuffer(outIdx, false);
                         }
+                        outIdx = encoder.dequeueOutputBuffer(info, 0);
                     }
                 }
             } catch (Exception e) {

@@ -1154,12 +1154,13 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         self.device_label = self.device_chip_label
         chip_layout.addWidget(self.device_chip_label)
 
-        conn_type = "Wi-Fi 5GHz" if self.serial and ":" in str(self.serial) else "USB Cable"
+        is_apk_wifi = self.serial is None and getattr(self.reader, "host", "") not in ("", "127.0.0.1", "localhost", "demo")
+        conn_type = "Wi-Fi APK" if is_apk_wifi else ("Wi-Fi 5GHz" if self.serial and ":" in str(self.serial) else "USB Cable")
         self.device_conn_label = QLabel(conn_type)
         self.device_conn_label.setObjectName("deviceChipMeta")
         chip_layout.addWidget(self.device_conn_label)
 
-        conn_badge = "LAN" if self.serial and ":" in str(self.serial) else "USB"
+        conn_badge = "APK" if is_apk_wifi else ("LAN" if self.serial and ":" in str(self.serial) else "USB")
         self.device_mode_badge = QLabel(conn_badge)
         self.device_mode_badge.setObjectName("deviceChipBadge")
         chip_layout.addWidget(self.device_mode_badge)

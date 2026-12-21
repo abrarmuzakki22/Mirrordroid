@@ -19,8 +19,12 @@ import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 public class MirrorAccessibilityService extends AccessibilityService {
     private static final String TAG = "MirrorDroidAcc";
@@ -28,6 +32,29 @@ public class MirrorAccessibilityService extends AccessibilityService {
 
     private static final int AMETA_SHIFT_ON = 0x01;
     private static final int AMETA_CTRL_ON = 0x1000;
+
+    // Known placeholder strings that some apps (notably WhatsApp) expose via getText()
+    // without setting isShowingHintText() == true.
+    private static final Set<String> KNOWN_PLACEHOLDERS = new HashSet<>(Arrays.asList(
+        "ketik pesan",
+        "tulis pesan",
+        "pesan",
+        "type a message",
+        "write a message",
+        "message",
+        "add a comment",
+        "add a comment...",
+        "tambahkan komentar",
+        "tambahkan komentar...",
+        "search",
+        "search...",
+        "cari",
+        "cari...",
+        "write something",
+        "tulis sesuatu",
+        "ketik di sini",
+        "type here"
+    ));
 
     private static class PointerState {
         float downX;
@@ -42,6 +69,13 @@ public class MirrorAccessibilityService extends AccessibilityService {
     private final Object inputLock = new Object();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
+    private int cachedRealW = 0;
+    private int cachedRealH = 0;
+    private long lastMetricsMs = 0L;
+
+    private String lastKnownText = "";
+    private int lastNodeHash = 0;
+
     public static boolean isServiceEnabled() {
         return instance != null;
     }
@@ -54,6 +88,7 @@ public class MirrorAccessibilityService extends AccessibilityService {
     protected void onServiceConnected() {
         super.onServiceConnected();
         instance = this;
+        refreshMetrics();
         Log.i(TAG, "MirrorAccessibilityService connected");
     }
 
@@ -80,19 +115,40 @@ public class MirrorAccessibilityService extends AccessibilityService {
         super.onDestroy();
     }
 
+    private void refreshMetrics() {
+        try {
+            DisplayMetrics dm = new DisplayMetrics();
+            WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+            if (wm != null) {
+                wm.getDefaultDisplay().getRealMetrics(dm);
+            }
+            if (dm.widthPixels > 0 && dm.heightPixels > 0) {
+                cachedRealW = dm.widthPixels;
+                cachedRealH = dm.heightPixels;
+                lastMetricsMs = System.currentTimeMillis();
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private int[] getRealDimensions(int fallbackW, int fallbackH) {
+        long now = System.currentTimeMillis();
+        if (cachedRealW <= 0 || cachedRealH <= 0 || (now - lastMetricsMs) > 1000L) {
+            refreshMetrics();
+        }
+        int w = cachedRealW > 0 ? cachedRealW : Math.max(1, fallbackW);
+        int h = cachedRealH > 0 ? cachedRealH : Math.max(1, fallbackH);
+        return new int[] { w, h };
+    }
+
     // -------------------------------------------------------------------------
     // Touch & Gesture Controls
     // -------------------------------------------------------------------------
 
     public void handleTouch(int action, long pointerId, int videoX, int videoY, int videoW, int videoH) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return;
-        DisplayMetrics dm = new DisplayMetrics();
-        WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
-        if (wm != null) {
-            wm.getDefaultDisplay().getRealMetrics(dm);
-        }
-        int realW = dm.widthPixels > 0 ? dm.widthPixels : Math.max(1, videoW);
-        int realH = dm.heightPixels > 0 ? dm.heightPixels : Math.max(1, videoH);
+        int[] dims = getRealDimensions(videoW, videoH);
+        int realW = dims[0];
+        int realH = dims[1];
 
         float x = Math.max(0f, Math.min(realW - 1f, (videoX / (float) Math.max(1, videoW)) * realW));
         float y = Math.max(0f, Math.min(realH - 1f, (videoY / (float) Math.max(1, videoH)) * realH));
@@ -111,7 +167,7 @@ public class MirrorAccessibilityService extends AccessibilityService {
             } else if (action == 2) { // ACTION_MOVE
                 PointerState st = pointers.get(pointerId);
                 if (st != null && st.path != null) {
-                    if (Math.hypot(x - st.lastX, y - st.lastY) >= 1.5f) {
+                    if (Math.hypot(x - st.lastX, y - st.lastY) >= 2.0f) {
                         st.path.lineTo(x, y);
                         st.lastX = x;
                         st.lastY = y;
@@ -122,16 +178,15 @@ public class MirrorAccessibilityService extends AccessibilityService {
                 if (st == null || st.path == null) {
                     Path tap = new Path();
                     tap.moveTo(x, y);
-                    dispatchStroke(tap, 30L);
+                    dispatchStroke(tap, 25L);
                     return;
                 }
-                if (Math.hypot(x - st.lastX, y - st.lastY) >= 1.0f) {
+                if (Math.hypot(x - st.lastX, y - st.lastY) >= 1.5f) {
                     st.path.lineTo(x, y);
                 }
-                long elapsed = Math.max(30L, Math.min(5000L, System.currentTimeMillis() - st.downTimeMs));
-                // Keep quick taps snappy so Android registers clicks reliably
-                if (Math.hypot(x - st.downX, y - st.downY) < 8f && elapsed < 250L) {
-                    elapsed = Math.min(elapsed, 60L);
+                long elapsed = Math.max(20L, Math.min(5000L, System.currentTimeMillis() - st.downTimeMs));
+                if (Math.hypot(x - st.downX, y - st.downY) < 10f && elapsed < 250L) {
+                    elapsed = Math.min(elapsed, 40L);
                 }
                 dispatchStroke(st.path, elapsed);
             }
@@ -153,13 +208,9 @@ public class MirrorAccessibilityService extends AccessibilityService {
 
     public void handleScroll(int videoX, int videoY, int videoW, int videoH, float hScroll, float vScroll) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return;
-        DisplayMetrics dm = new DisplayMetrics();
-        WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
-        if (wm != null) {
-            wm.getDefaultDisplay().getRealMetrics(dm);
-        }
-        int realW = dm.widthPixels > 0 ? dm.widthPixels : Math.max(1, videoW);
-        int realH = dm.heightPixels > 0 ? dm.heightPixels : Math.max(1, videoH);
+        int[] dims = getRealDimensions(videoW, videoH);
+        int realW = dims[0];
+        int realH = dims[1];
 
         float startX = Math.max(10f, Math.min(realW - 10f, (videoX / (float) Math.max(1, videoW)) * realW));
         float startY = Math.max(10f, Math.min(realH - 10f, (videoY / (float) Math.max(1, videoH)) * realH));
@@ -171,7 +222,7 @@ public class MirrorAccessibilityService extends AccessibilityService {
         Path p = new Path();
         p.moveTo(startX, startY);
         p.lineTo(endX, endY);
-        dispatchStroke(p, 160L);
+        dispatchStroke(p, 130L);
     }
 
     // -------------------------------------------------------------------------
@@ -196,7 +247,7 @@ public class MirrorAccessibilityService extends AccessibilityService {
     }
 
     private AccessibilityNodeInfo findFocusedEditableRecursive(AccessibilityNodeInfo node, int depth) {
-        if (node == null || depth > 24) return null;
+        if (node == null || depth > 16) return null;
         if (node.isEditable() && (node.isFocused() || node.isAccessibilityFocused())) {
             return node;
         }
@@ -211,13 +262,48 @@ public class MirrorAccessibilityService extends AccessibilityService {
         return null;
     }
 
+    private int nodeKey(AccessibilityNodeInfo node) {
+        if (node == null) return 0;
+        return System.identityHashCode(node.getClassName()) ^ node.hashCode();
+    }
+
+    private boolean isLikelyPlaceholder(AccessibilityNodeInfo node, String raw) {
+        if (raw.isEmpty()) return true;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (node.isShowingHintText()) {
+                return true;
+            }
+            CharSequence hint = node.getHintText();
+            if (hint != null && hint.length() > 0 && raw.equals(hint.toString())) {
+                // Only consider identical-to-hint text real if we explicitly typed it here
+                if (!raw.equals(lastKnownText)) {
+                    return true;
+                }
+            }
+        }
+        String norm = raw.trim().toLowerCase(Locale.ROOT);
+        if (KNOWN_PLACEHOLDERS.contains(norm) && !raw.equals(lastKnownText)) {
+            int selStart = node.getTextSelectionStart();
+            int selEnd = node.getTextSelectionEnd();
+            int curKey = nodeKey(node);
+            // If we haven't typed this exact phrase into this node, and either cursor is at start,
+            // selection is unset (-1), or our last known text was empty, treat it as hint text.
+            if (lastKnownText.isEmpty() || curKey != lastNodeHash || (selStart <= 0 && selEnd <= 0)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private String getCurrentEditableText(AccessibilityNodeInfo node) {
         if (node == null) return "";
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && node.isShowingHintText()) {
+        CharSequence cs = node.getText();
+        if (cs == null) return "";
+        String raw = cs.toString();
+        if (isLikelyPlaceholder(node, raw)) {
             return "";
         }
-        CharSequence cs = node.getText();
-        return cs != null ? cs.toString() : "";
+        return raw;
     }
 
     private int[] getSelectionRange(AccessibilityNodeInfo node, int textLen) {
@@ -238,6 +324,8 @@ public class MirrorAccessibilityService extends AccessibilityService {
         args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, newText);
         boolean ok = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
         if (ok) {
+            lastKnownText = newText;
+            lastNodeHash = nodeKey(node);
             int safePos = Math.max(0, Math.min(newText.length(), cursorPos));
             Bundle sel = new Bundle();
             sel.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, safePos);
@@ -278,7 +366,6 @@ public class MirrorAccessibilityService extends AccessibilityService {
             int nextCursor = range[0] + text.length();
             boolean ok = setNodeTextAndCursor(node, updated, nextCursor);
             if (!ok) {
-                // WebViews / certain custom inputs reject ACTION_SET_TEXT; use clipboard paste fallback
                 pasteViaClipboard(node, text);
             }
         }
@@ -313,10 +400,14 @@ public class MirrorAccessibilityService extends AccessibilityService {
             if (node == null) return;
             try { node.refresh(); } catch (Exception ignored) {}
             String current = getCurrentEditableText(node);
-            if (current.isEmpty()) return;
+            if (current.isEmpty()) {
+                lastKnownText = "";
+                return;
+            }
             int[] range = getSelectionRange(node, current.length());
             if (range[0] != range[1]) {
-                setNodeTextAndCursor(node, current.substring(0, range[0]) + current.substring(range[1]), range[0]);
+                String updated = current.substring(0, range[0]) + current.substring(range[1]);
+                setNodeTextAndCursor(node, updated, range[0]);
             } else if (range[0] > 0) {
                 int delStart = Character.offsetByCodePoints(current, range[0], -1);
                 String updated = current.substring(0, delStart) + current.substring(range[0]);
@@ -331,10 +422,14 @@ public class MirrorAccessibilityService extends AccessibilityService {
             if (node == null) return;
             try { node.refresh(); } catch (Exception ignored) {}
             String current = getCurrentEditableText(node);
-            if (current.isEmpty()) return;
+            if (current.isEmpty()) {
+                lastKnownText = "";
+                return;
+            }
             int[] range = getSelectionRange(node, current.length());
             if (range[0] != range[1]) {
-                setNodeTextAndCursor(node, current.substring(0, range[0]) + current.substring(range[1]), range[0]);
+                String updated = current.substring(0, range[0]) + current.substring(range[1]);
+                setNodeTextAndCursor(node, updated, range[0]);
             } else if (range[0] < current.length()) {
                 int delEnd = Character.offsetByCodePoints(current, range[0], 1);
                 String updated = current.substring(0, range[0]) + current.substring(delEnd);
@@ -381,7 +476,10 @@ public class MirrorAccessibilityService extends AccessibilityService {
             if (node == null) return;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 boolean imeOk = node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId());
-                if (imeOk) return;
+                if (imeOk) {
+                    lastKnownText = "";
+                    return;
+                }
             }
             if (node.isMultiLine()) {
                 handleText("\n");
@@ -422,7 +520,10 @@ public class MirrorAccessibilityService extends AccessibilityService {
                 if (node != null) node.performAction(AccessibilityNodeInfo.ACTION_COPY);
                 return;
             } else if (keyCode == 52) { // Ctrl+X: Cut
-                if (node != null) node.performAction(AccessibilityNodeInfo.ACTION_CUT);
+                if (node != null) {
+                    node.performAction(AccessibilityNodeInfo.ACTION_CUT);
+                    lastKnownText = "";
+                }
                 return;
             } else if (keyCode == 50) { // Ctrl+V: Paste
                 if (node != null) node.performAction(AccessibilityNodeInfo.ACTION_PASTE);
@@ -460,7 +561,10 @@ public class MirrorAccessibilityService extends AccessibilityService {
             return;
         } else if (keyCode == 277) { // KEYCODE_CUT
             AccessibilityNodeInfo node = findFocusedEditableNode();
-            if (node != null) node.performAction(AccessibilityNodeInfo.ACTION_CUT);
+            if (node != null) {
+                node.performAction(AccessibilityNodeInfo.ACTION_CUT);
+                lastKnownText = "";
+            }
             return;
         } else if (keyCode == 279) { // KEYCODE_PASTE
             AccessibilityNodeInfo node = findFocusedEditableNode();
