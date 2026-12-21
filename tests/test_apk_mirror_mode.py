@@ -76,3 +76,82 @@ def test_apk_mirror_receiver_pairs_video_and_control():
     reader.close()
     ctrl.close()
     receiver.stop()
+
+
+def test_build_apk_mirror_window_creates_mainwindow_and_closes_on_error():
+    from mirrordroid_view import build_apk_mirror_window
+
+    class _DummyAdb:
+        pass
+
+    v_srv, v_cli = socket.socketpair()
+    c_srv, c_cli = socket.socketpair()
+    name = b"INFINIX MOBILITY LIMITED Infinix X689B".ljust(64, b"\x00")
+    v_cli.sendall(name + struct.pack(">HHB", 560, 1280, 1))
+
+    win = build_apk_mirror_window(
+        v_srv,
+        c_srv,
+        peer_ip="127.0.0.1",
+        adb=_DummyAdb(),
+        on_switch_to_remote_pc=lambda: None,
+    )
+    try:
+        assert win.handshake.width == 560
+        assert win.handshake.height == 1280
+        assert win.handshake.codec_id == 1
+        assert win.serial is None
+        assert win.adb is not None
+        assert win._embedded_in_workspace is True
+    finally:
+        win.close()
+        _app.processEvents()
+        v_cli.close()
+        c_cli.close()
+
+    # Error path must close both sockets instead of leaking them
+    bad_v_srv, bad_v_cli = socket.socketpair()
+    bad_c_srv, bad_c_cli = socket.socketpair()
+    bad_v_cli.close()  # triggers handshake EOF error
+    try:
+        failed = False
+        try:
+            build_apk_mirror_window(bad_v_srv, bad_c_srv, peer_ip="127.0.0.1", adb=_DummyAdb())
+        except Exception:
+            failed = True
+        assert failed is True
+        assert bad_v_srv.fileno() == -1
+        assert bad_c_srv.fileno() == -1
+    finally:
+        bad_c_cli.close()
+
+
+def test_device_picker_show_event_restarts_apk_receiver():
+    from unittest.mock import MagicMock
+    from client.ui.device_picker import DevicePicker
+
+    picker = DevicePicker.__new__(DevicePicker)
+    fake_adb = MagicMock()
+    picker.adb = fake_adb
+    picker.current_serial = None
+    picker._auto_timer = MagicMock()
+    picker._apk_receiver = MagicMock()
+    picker._apk_receiver._running = False
+    picker.settings_manager = MagicMock()
+    picker.settings_manager.current.last_wifi_ip = ""
+    picker.settings_manager.current.last_serial = ""
+    picker.ip_input = MagicMock()
+    picker.ip_input.text.return_value = ""
+    picker._auto_discover_wireless = MagicMock()
+
+    # Simulate QWidget.showEvent being a no-op on uninitialized shell instance
+    from PySide6.QtWidgets import QDialog
+    original = QDialog.showEvent
+    try:
+        QDialog.showEvent = lambda self, e: None
+        picker.showEvent(None)
+    finally:
+        QDialog.showEvent = original
+
+    picker._apk_receiver.start.assert_called_once()
+

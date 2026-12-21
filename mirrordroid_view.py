@@ -121,6 +121,51 @@ def find_server_jar() -> str:
 
 
 
+def build_apk_mirror_window(video_sock, control_sock, peer_ip: str, adb, on_switch_to_remote_pc=None):
+    """Build an embedded MainWindow for an incoming MirrorDroid Mobile APK mirror session."""
+    from client.control_manager import ControlManager
+
+    reader = None
+    controller = None
+    try:
+        reader = VideoStreamReader.from_connected_socket(video_sock, host=peer_ip, port=27190)
+        handshake = reader.read_handshake(timeout_sec=8.0)
+        controller = ControlManager.from_connected_socket(control_sock, host=peer_ip, port=27191)
+        return MainWindow(
+            handshake=handshake,
+            reader=reader,
+            controller=controller,
+            audio_reader=None,
+            audio_handshake=None,
+            adb=adb,
+            serial=None,
+            on_switch_to_remote_pc=on_switch_to_remote_pc,
+            embedded_in_workspace=True,
+        )
+    except Exception:
+        if controller is not None:
+            try:
+                controller.close()
+            except Exception:
+                pass
+        else:
+            try:
+                control_sock.close()
+            except Exception:
+                pass
+        if reader is not None:
+            try:
+                reader.close()
+            except Exception:
+                pass
+        else:
+            try:
+                video_sock.close()
+            except Exception:
+                pass
+        raise
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="MirrorDroid: Real-time Android screen & audio mirroring GUI",
@@ -334,20 +379,12 @@ def main():
         )
 
     def create_apk_mirror_window(video_sock, control_sock, peer_ip: str, on_switch_to_remote_pc=None):
-        from client.control_manager import ControlManager
-        reader = VideoStreamReader.from_connected_socket(video_sock, host=peer_ip, port=27190)
-        handshake = reader.read_handshake(timeout_sec=8.0)
-        controller = ControlManager.from_connected_socket(control_sock, host=peer_ip, port=27191)
-        return MainWindow(
-            handshake=handshake,
-            reader=reader,
-            controller=controller,
-            audio_reader=None,
-            audio_handshake=None,
-            adb_manager=adb,
-            serial=None,
+        return build_apk_mirror_window(
+            video_sock,
+            control_sock,
+            peer_ip,
+            adb=adb,
             on_switch_to_remote_pc=on_switch_to_remote_pc,
-            embedded_in_workspace=True,
         )
 
     def create_phone_window(target_serial: str, extra_serials=None, on_switch_to_remote_pc=None):

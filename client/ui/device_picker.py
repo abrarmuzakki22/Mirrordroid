@@ -260,6 +260,11 @@ class DevicePicker(QDialog if PYSIDE_AVAILABLE else object):
     def showEvent(self, event):
         super().showEvent(event)
         self._auto_timer.start()
+        if self._apk_receiver and not getattr(self._apk_receiver, "_running", False):
+            try:
+                self._apk_receiver.start()
+            except Exception:
+                pass
         if self.current_serial and ":" not in self.current_serial:
             return
         saved_ip = self.settings_manager.current.last_wifi_ip or (
